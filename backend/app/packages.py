@@ -30,7 +30,38 @@ By hand, with any SHA-256 tool and any JSON-RPC client:
    without the "signature" field. The public keys are under "organizations",
    and each of those is anchored on the blockchain in the same way.
 
+5. Recorder. Each entry in "recorder" is a checkpoint of the server's logs that
+   was anchored before the seal that names it. The first "size" bytes of the
+   sealed log must have the checkpoint's "sha256". Then nobody changed the log
+   between the checkpoint and the seal.
+
+6. Reports. The SHA-256 of each file in reports/ must equal "documentSha256" in
+   the custody record whose "seq" is listed for it.
+
 Use a blockchain node you trust. The one named in this package is only a hint.
+"""
+
+HOW_TO_VERIFY_REDACTED = """\
+HOW TO VERIFY THIS REDACTED COPY
+
+Some lines are hidden on purpose. You can still prove that every line you see
+is original and stands in its original place. Easiest: open the Witness verifier
+page and drop this zip on it. By hand, for each file in witness-redacted.json:
+
+1. A line with "text": SHA-256 of its salt (16 bytes, written as hex) followed by
+   the text as UTF-8. A hidden line: the 32 bytes of its "leaf".
+
+2. Put the results of all lines after each other, in order, and take the SHA-256.
+   It must equal the "root" of this file in seal.data.files. The number of lines
+   must equal "lines" there, so nothing was left out silently.
+
+3. Write seal.data as canonical JSON (RFC 8785) and take the SHA-256. It must
+   equal getChecksum(version - 1) of the contract named in seal.tarId.
+
+4. seal.data is signed with Ed25519 over its canonical JSON without "signature".
+   The public key is under "organizations", and anchored in the same way.
+
+The files in evidence/ are the same lines as plain text, only for reading.
 """
 
 
@@ -43,8 +74,14 @@ def build(
     organizations: list[dict],
     chain: dict,
     files: list[tuple[str, str, bytes]],
+    recorder: list[dict],
+    reports: list[tuple[str, int, bytes]],
 ) -> bytes:
-    """Build the zip. `files` holds (evidence id, path in the zip, content)."""
+    """Build the zip.
+
+    `files` holds (evidence id, path in the zip, content), `reports` holds
+    (stage, version of the custody record that names it, content).
+    """
     manifest = {
         "format": "witness-package/1",
         "createdAt": now_iso(),
@@ -53,13 +90,28 @@ def build(
         "organizations": organizations,
         "chain": chain,
         "files": [{"evidenceId": evidence_id, "path": path} for evidence_id, path, _ in files],
+        "recorder": recorder,
+        "reports": [{"stage": stage, "seq": seq, "path": f"reports/{stage}.json"} for stage, seq, _ in reports],
     }
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("witness-package.json", json.dumps(manifest, indent=2, ensure_ascii=False))
         for _, path, content in files:
             archive.writestr(path, content)
+        for stage, _, content in reports:
+            archive.writestr(f"reports/{stage}.json", content)
         archive.writestr("HOW-TO-VERIFY.txt", HOW_TO_VERIFY)
+    return buffer.getvalue()
+
+
+def build_redacted(manifest: dict, files: list[tuple[str, bytes]]) -> bytes:
+    """Build the zip of a redacted copy. `files` holds (path, readable text)."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("witness-redacted.json", json.dumps(manifest, indent=1, ensure_ascii=False))
+        for path, content in files:
+            archive.writestr(path, content)
+        archive.writestr("HOW-TO-VERIFY.txt", HOW_TO_VERIFY_REDACTED)
     return buffer.getvalue()
 
 

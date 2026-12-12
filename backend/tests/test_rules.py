@@ -7,7 +7,8 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from app import crypto
-from app.incidents import evidence_status, onchain_verdict, safe_file_name
+from app.compare import onchain_verdict
+from app.incidents import evidence_status, safe_file_name
 from app.jcs import canonicalize, checksum, same_checksum, sha256_hex
 
 VECTOR = Path(__file__).resolve().parents[2] / "docs" / "jcs-test-vector.json"

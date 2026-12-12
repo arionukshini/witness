@@ -1,5 +1,5 @@
-# Compellio Registry API + local Anvil chain, based on the compose file in
-# github.com/compellio/DCAP.Web.
+# Compellio Registry API + BCBCTI (threat sharing) + local Anvil chain, based on
+# the compose files in github.com/compellio/DCAP.Web and compellio/bcbcti.
 #
 # The private key below is Anvil's first public test key. Everyone knows it:
 # never send real funds to it and never use it on a live network.
@@ -22,6 +22,27 @@ services:
     volumes:
       - registry-data:/data
 
+  bcbcti:
+    image: ghcr.io/compellio/bcbcti:v1.0.0-rc.3
+    depends_on: [registry-api]
+    ports:
+      # It has no login, so it must never be reachable from outside
+      - "127.0.0.1:8080:8080"
+    environment:
+      RegistryAPI__ServiceUrl: http://registry-api:8080
+      # The Registry cannot handle parallel writes
+      BCBCTI__Ingestion__MaxConcurrentIngestions: "1"
+      # How often it asks the Registry whether a registration is done. The default is 30 minutes.
+      BCBCTI__Ingestion__ReconciliationFrequency: "00:00:02"
+      BCBCTI__Ingestion__PendingOperationTimeout: "00:02:00"
+      # The address a TAR gives for the private STIX object. Our backend serves it.
+      BCBCTI__Storage__FileSystem__PublicBaseUrl: http://localhost:8000/stix/
+      BCBCTI__TAXII__Title: Witness threat exchange
+      # One page must be enough: the pages of the file storage are in no fixed order
+      BCBCTI__TAXII__Pagination__MaxLimit: "1000"
+    volumes:
+      - bcbcti-data:/data
+
   ethereum:
     image: ghcr.io/foundry-rs/foundry:v1.5.1
     entrypoint: ["anvil"]
@@ -37,4 +58,5 @@ services:
 
 volumes:
   registry-data:
+  bcbcti-data:
   anvil-state:

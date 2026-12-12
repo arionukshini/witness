@@ -16,7 +16,7 @@ DEMO_ORGS = [
     ("lumen", "Lumen Clinic", "client"),
     ("sentinel", "Sentinel Forensics", "investigator"),
 ]
-# The agent runs on servers that this organisation manages
+# An agent belongs to this organisation unless it says otherwise
 AGENT_ORG = "northpeak"
 
 

@@ -44,6 +44,10 @@ class Registry:
         except ValueError as exc:
             raise RegistryError("The Registry sent something that is not JSON") from exc
 
+    def exclusive(self) -> asyncio.Lock:
+        """Hold this while another program writes to the same Registry."""
+        return self._write_lock
+
     async def is_up(self) -> bool:
         try:
             # Any TAR that does not exist: a healthy Registry says 404
@@ -55,6 +59,15 @@ class Registry:
         path = f"/{tar_id}" if version is None else f"/version/{tar_id}:{version}"
         response = await self._request("GET", path, timeout=15)
         return None if response.status_code == 404 else self._json(response)
+
+    async def raw(self, tar_id: str, version: int) -> bytes | None:
+        """The exact bytes that were registered. Not everybody sends canonical JSON."""
+        response = await self._request("GET", f"/version/raw/{tar_id}:{version}", timeout=15)
+        if response.status_code == 404:
+            return None
+        if response.is_error:
+            raise RegistryError(f"Reading {tar_id} version {version} returned {response.status_code}")
+        return response.content
 
     async def find(self, data: dict, tar_id: str | None = None) -> dict | None:
         """Find the newest version that holds exactly this data."""

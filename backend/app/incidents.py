@@ -4,22 +4,26 @@ import difflib
 import json
 import logging
 import re
+import secrets
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import packages
+from . import packages, redaction
 from .anchoring import Anchorer
-from .chain import Chain, ChainError, NoContract, split_tar_id
+from .books import INCIDENTS, LINE_SEALS
+from .chain import Chain, ChainError, split_tar_id
+from .checkpoints import checkpoint_reference, host_id_of, referenced_checkpoints
 from .clock import now_iso, utc_now
+from .compare import onchain_report, record_checksum
 from .config import Settings
 from .db import Database
 from .errors import ApiError
-from .jcs import canonicalize, checksum, same_checksum, sha256_hex
-from .orgs import AGENT_ORG, Organizations, package_view
+from .jcs import canonicalize, same_checksum, sha256_hex
+from .orgs import Organizations, package_view
 from .profiles import Profiles
-from .registry import Registry, RegistryError
+from .registry import Registry
 
 log = logging.getLogger("witness.incidents")
 
@@ -49,27 +53,8 @@ def evidence_status(registered: str, stored: str | None, append_only: bool) -> s
     return "verified" if append_only else "source_modified"
 
 
-def onchain_verdict(rows: list[dict], chain_total: int, db_total: int) -> str:
-    """`rows` need dbChecksum, registryChecksum, chainChecksum and anchored."""
-    # A version still on its way to the chain is not a contradiction
-    settled = [row for row in rows if row["anchored"] or row["chainChecksum"]]
-    if any(not same_checksum(row["dbChecksum"], row["chainChecksum"]) for row in settled):
-        return "db_tampered"
-    if any(not same_checksum(row["registryChecksum"], row["chainChecksum"]) for row in settled):
-        return "registry_mismatch"
-    return "chain_has_newer_versions" if chain_total > db_total else "consistent"
-
-
 def duration(ms: int) -> str:
     return f"{ms} ms" if ms < 1000 else f"{ms / 1000:.1f} s"
-
-
-def record_checksum(record_json: str) -> str:
-    """Recompute a checksum from stored text, even if someone broke the JSON."""
-    try:
-        return checksum(json.loads(record_json))
-    except ValueError:
-        return "0x" + sha256_hex(record_json.encode("utf-8", "surrogatepass"))
 
 
 def pending_handover(records: list[dict]) -> dict | None:
@@ -93,6 +78,10 @@ def evidence_entry(row: sqlite3.Row) -> dict:
         "collectedAt": row["collected_at"],
         "collectedBy": row["collected_by"],
     }
+
+
+def report_path(incident_id: str, stage: str) -> Path:
+    return Path("reports") / incident_id / f"{stage}.json"
 
 
 def package_path(incident_id: str, version: int) -> Path:
@@ -192,27 +181,47 @@ class Incidents:
     def _evidence(self, conn: sqlite3.Connection, incident_id: str) -> list[dict]:
         items = []
         for row in self._evidence_rows(conn, incident_id):
-            content = self._stored(row["stored_path"])
+            content = self.read_file(row["stored_path"])
             stored = sha256_hex(content) if content is not None else None
             # append_only is null until the agent reports: that counts as unchanged
             status = evidence_status(row["sha256"], stored, row["append_only"] != 0)
             items.append({**evidence_entry(row), "status": status, "currentSha256": row["current_sha256"]})
         return items
 
+    def chain_info(self, tar_id: str) -> dict:
+        """The chain as evidence packages describe it."""
+        return {
+            "chainId": split_tar_id(tar_id)[0],
+            "rpcHint": self._settings.chain_rpc,
+            "explorer": self._settings.explorer_url,
+        }
+
     def _explorer_url(self, tar_id: str | None) -> str | None:
         if not tar_id or not self._settings.explorer_url:
             return None
         return f"{self._settings.explorer_url}/address/{split_tar_id(tar_id)[1]}"
 
+    def evidence_content(self, incident_id: str, evidence_id: str) -> tuple[dict, bytes]:
+        """An evidence item and our copy of it, only if the copy is still the sealed one."""
+        with self._db.open() as conn:
+            self._incident(conn, incident_id)
+            row = next((r for r in self._evidence_rows(conn, incident_id) if r["evidence_id"] == evidence_id), None)
+        if row is None:
+            raise ApiError(404, "evidence_not_found", f"{incident_id} has no evidence {evidence_id}.")
+        content = self.read_file(row["stored_path"])
+        if content is None or sha256_hex(content) != row["sha256"]:
+            raise ApiError(409, "copy_altered", f"Our copy of {row['name']} is no longer what was sealed.")
+        return evidence_entry(row), content
+
     # --- Files, always relative to the data folder --------------------------
 
-    def _stored(self, relative: str | Path) -> bytes | None:
+    def read_file(self, relative: str | Path) -> bytes | None:
         try:
             return (self._settings.data_dir / relative).read_bytes()
         except OSError:
             return None
 
-    def _store(self, relative: Path, content: bytes) -> str:
+    def save_file(self, relative: Path, content: bytes) -> str:
         path = self._settings.data_dir / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
@@ -222,8 +231,8 @@ class Incidents:
 
     def _ready_org(self, org_id: str) -> dict:
         org = self._orgs.get(org_id)
-        profile_tar, _ = self._profiles.registration("custody")
-        if not org["tar_id"] or not profile_tar:
+        profiles = [self._profiles.registration(name)[0] for name in ("custody", "line_seal")]
+        if not org["tar_id"] or not all(profiles):
             raise ApiError(
                 503, "registry_not_ready", f"{org['name']} is not registered on the chain yet. Try again shortly."
             )
@@ -243,12 +252,13 @@ class Incidents:
         )
         return incident_id
 
-    def _add_evidence(self, conn: sqlite3.Connection, incident_id: str, uploads: list[Upload], org_id: str) -> None:
+    def _add_evidence(self, conn: sqlite3.Connection, incident_id: str, uploads: list[Upload], org: dict) -> None:
+        line_seals = []
         count = conn.execute("SELECT COUNT(*) FROM evidence WHERE incident_id = ?", (incident_id,)).fetchone()[0]
         for number, upload in enumerate(uploads, start=count + 1):
             evidence_id = f"EV-{number:04d}"
             path = Path("evidence") / incident_id / f"{evidence_id}__{safe_file_name(upload.name)}"
-            stored_path = self._store(path, upload.content)
+            stored_path = self.save_file(path, upload.content)
             conn.execute(
                 "INSERT INTO evidence (evidence_id, incident_id, name, source, sha256, size, stored_path, "
                 "collected_at, collected_by) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -261,9 +271,24 @@ class Incidents:
                     len(upload.content),
                     stored_path,
                     now_iso(),
-                    org_id,
+                    org["org_id"],
                 ),
             )
+            if (lines := redaction.split_lines(upload.content)) is not None:
+                secret = secrets.token_bytes(32)
+                conn.execute("INSERT INTO line_keys VALUES (?,?,?)", (incident_id, evidence_id, secret.hex()))
+                line_seals.append({
+                    "evidenceId": evidence_id,
+                    "name": upload.name,
+                    "source": upload.source,
+                    "lines": len(lines),
+                    "root": redaction.root_of(secret, lines),
+                })
+        profile_tar, _ = self._profiles.registration("line_seal")
+        seal = redaction.new_line_seal(conn, incident_id, org, profile_tar, line_seals)
+        if seal:
+            LINE_SEALS.add(conn, incident_id, self._orgs.sign(seal, org["org_id"]))
+            self._anchorer.wake()
 
     def _append(
         self,
@@ -275,8 +300,12 @@ class Incidents:
         by: str = "console",
         trigger: dict | None = None,
         handover: dict | None = None,
+        extra: dict | None = None,
     ) -> int:
-        """Build, sign and save the next version. Anchoring happens afterwards."""
+        """Build, sign and save the next version. Anchoring happens afterwards.
+
+        `extra` holds the one field that only this kind of event has.
+        """
         versions = self._versions(conn, incident_id)
         evidence = [evidence_entry(row) for row in self._evidence_rows(conn, incident_id)]
         profile_tar, _ = self._profiles.registration("custody")
@@ -296,12 +325,9 @@ class Incidents:
             "evidenceSetSha256": sha256_hex(canonicalize(evidence)),
             "prevChecksum": versions[-1]["checksum"] if versions else None,
             "handover": handover,
+            **(extra or {}),
         }
-        record = self._orgs.sign(record, org["org_id"])
-        conn.execute(
-            "INSERT INTO versions (incident_id, version, record_json, checksum, created_at) VALUES (?,?,?,?,?)",
-            (incident_id, record["seq"], canonicalize(record).decode("utf-8"), checksum(record), record["at"]),
-        )
+        INCIDENTS.add(conn, incident_id, self._orgs.sign(record, org["org_id"]))
         return record["seq"]
 
     async def _refuse_if_tampered(self, incident_id: str) -> None:
@@ -364,8 +390,10 @@ class Incidents:
         line: str,
         detected_at: datetime,
         uploads: list[Upload],
+        org_id: str,
+        checkpoint_seq: int | None = None,
     ) -> dict:
-        org = self._ready_org(AGENT_ORG)
+        org = self._ready_org(org_id)
         if incident_id is not None:
             await self._refuse_if_tampered(incident_id)
         with self._db.open() as conn:
@@ -374,7 +402,8 @@ class Incidents:
                 incident_id = self._create_incident(conn, title, description, org["org_id"])
             else:
                 self._require_not_closed(self._incident(conn, incident_id))
-            self._add_evidence(conn, incident_id, uploads, org["org_id"])
+            self._add_evidence(conn, incident_id, uploads, org)
+            recorder = checkpoint_reference(conn, host_id_of(org_id, hostname), checkpoint_seq)
             delay_ms = max(0, round((utc_now() - detected_at).total_seconds() * 1000))
             version = self._append(
                 conn,
@@ -384,6 +413,7 @@ class Incidents:
                 f"Auto-sealed {duration(delay_ms)} after detection: {title}",
                 by=f"agent@{hostname}",
                 trigger={"rule": rule, "line": line},
+                extra={"recorder": recorder} if recorder else None,
             )
         log.info("%s version %s sealed %s ms after detection", incident_id, version, delay_ms)
         detail = await self._finish(incident_id)
@@ -402,7 +432,7 @@ class Incidents:
         await self._refuse_if_tampered(incident_id)
         with self._db.open() as conn:
             self._require_free_holder(conn, incident_id, acting)
-            self._add_evidence(conn, incident_id, uploads, acting)
+            self._add_evidence(conn, incident_id, uploads, org)
             names = ", ".join(upload.name for upload in uploads)
             self._append(conn, incident_id, org, "SEALED", summary or f"Evidence added: {names}")
         return await self._finish(incident_id)
@@ -415,6 +445,38 @@ class Incidents:
             self._require_not_closed(self._incident(conn, incident_id))
             self._append(conn, incident_id, org, "NOTE", text)
         return await self._finish(incident_id)
+
+    async def add_event(self, incident_id: str, acting: str, event: str, summary: str, extra: dict) -> dict:
+        """What was shared, redacted or reported. Any of the organisations may do that."""
+        org = self._ready_org(acting)
+        await self._refuse_if_tampered(incident_id)
+        with self._db.open() as conn:
+            self._require_not_closed(self._incident(conn, incident_id))
+            self._append(conn, incident_id, org, event, summary, extra=extra)
+        return await self._finish(incident_id)
+
+    async def require_open(self, incident_id: str, acting: str) -> None:
+        """The checks of `add_event`, for work that should not start if it would be refused."""
+        self._ready_org(acting)
+        await self._refuse_if_tampered(incident_id)
+        with self._db.open() as conn:
+            self._require_not_closed(self._incident(conn, incident_id))
+
+    async def record_silence(self, incident_id: str | None, acting: str, title: str, summary: str, silence: dict) -> str:
+        """A server went quiet: say so in the case it belongs to, or open one."""
+        if incident_id is not None:
+            try:
+                await self.require_open(incident_id, acting)
+            except ApiError as exc:
+                log.info("%s cannot take the silence report (%s), opening a new incident", incident_id, exc.code)
+                incident_id = None
+        org = self._ready_org(acting)
+        with self._db.open() as conn:
+            if incident_id is None:
+                incident_id = self._create_incident(conn, title, "Opened because the recorder fell silent.", acting)
+            self._append(conn, incident_id, org, "SILENCE", summary, by="witness-backend", extra={"silence": silence})
+        self._anchorer.wake()
+        return incident_id
 
     async def close(self, incident_id: str, acting: str) -> dict:
         org = self._ready_org(acting)
@@ -440,7 +502,7 @@ class Incidents:
                 raise ApiError(409, "not_anchored", "Earlier events are still being anchored. Try again in a few seconds.")
             # The package holds everything up to the version before the offer
             content = self._build_package(conn, incident_id, created_by=acting)
-            self._store(package_path(incident_id, versions[-1]["version"]), content)
+            self.save_file(package_path(incident_id, versions[-1]["version"]), content)
             self._append(
                 conn,
                 incident_id,
@@ -463,7 +525,7 @@ class Incidents:
                 raise ApiError(403, "not_recipient", "Only the receiving organisation can accept this hand-off.")
             offered = records[pending["offeredSeq"] - 1]["handover"]["packageSha256"]
             # The receiver signs for what it received, so hash the package again
-            content = self._stored(package_path(incident_id, pending["offeredSeq"] - 1))
+            content = self.read_file(package_path(incident_id, pending["offeredSeq"] - 1))
             if content is None or sha256_hex(content) != offered:
                 raise ApiError(409, "package_altered", "The evidence package is not the one that was offered.")
             sender = self._orgs.get(pending["from"])
@@ -494,10 +556,17 @@ class Incidents:
             raise ApiError(409, "not_anchored", "This incident is still being anchored. Try again in a few seconds.")
         files = []
         for row in self._evidence_rows(conn, incident_id):
-            content = self._stored(row["stored_path"])
+            content = self.read_file(row["stored_path"])
             if content is not None:  # the verifier reports what is missing
                 path = f"evidence/{row['evidence_id']}__{safe_file_name(row['name'])}"
                 files.append((row["evidence_id"], path, content))
+        records = self._records(conn, incident_id)
+        reports = []
+        for record in records:
+            if record["event"] == "REPORTED":
+                content = self.read_file(report_path(incident_id, record["report"]["stage"]))
+                if content is not None:
+                    reports.append((record["report"]["stage"], record["seq"], content))
         return packages.build(
             incident_id=incident_id,
             tar_id=tar_id,
@@ -507,12 +576,10 @@ class Incidents:
                 for row in self._versions(conn, incident_id)
             ],
             organizations=[package_view(org) for org in self._orgs.all()],
-            chain={
-                "chainId": split_tar_id(tar_id)[0],
-                "rpcHint": self._settings.chain_rpc,
-                "explorer": self._settings.explorer_url,
-            },
+            chain=self.chain_info(tar_id),
             files=files,
+            recorder=referenced_checkpoints(conn, records),
+            reports=reports,
         )
 
     def package(self, incident_id: str, offered_seq: int | None = None) -> tuple[str, bytes]:
@@ -523,7 +590,7 @@ class Incidents:
                 last = self._versions(conn, incident_id)[-1]["version"]
                 return packages.file_name(incident_id, last), self._build_package(conn, incident_id, holder)
         path = package_path(incident_id, offered_seq - 1)
-        content = self._stored(path)
+        content = self.read_file(path)
         if content is None:
             raise ApiError(404, "package_not_found", f"Version {offered_seq} of {incident_id} is not a hand-off offer.")
         return path.name, content
@@ -545,10 +612,10 @@ class Incidents:
             if not rows:
                 raise ApiError(404, "evidence_not_found", f"{incident_id} has no evidence from {source}.")
             latest = rows[-1]
-            sealed = self._stored(latest["stored_path"])
+            sealed = self.read_file(latest["stored_path"])
             append_only = sealed is not None and content.startswith(sealed)
             name = f"{latest['evidence_id']}__{safe_file_name(latest['name'])}"
-            path = self._store(Path("drift") / incident_id / name, content)
+            path = self.save_file(Path("drift") / incident_id / name, content)
             self._save_source(conn, incident_id, source, sha256_hex(content), len(content), append_only, path)
 
     @staticmethod
@@ -576,8 +643,8 @@ class Incidents:
             row = next((r for r in self._evidence_rows(conn, incident_id) if r["evidence_id"] == evidence_id), None)
         if row is None:
             raise ApiError(404, "evidence_not_found", f"{incident_id} has no evidence {evidence_id}.")
-        sealed = self._stored(row["stored_path"])
-        current = self._stored(row["drift_path"]) if row["drift_path"] else None
+        sealed = self.read_file(row["stored_path"])
+        current = self.read_file(row["drift_path"]) if row["drift_path"] else None
         if sealed is None or current is None:
             raise ApiError(404, "no_drift", f"There is no changed copy of {row['name']} to compare with.")
         before = sealed.decode("utf-8", "replace").splitlines()
@@ -599,52 +666,7 @@ class Incidents:
     # --- Check against the blockchain ---------------------------------------
 
     async def onchain(self, incident_id: str) -> dict:
-        """Compare our database, the Registry and the chain, all read now.
-
-        Our side is recomputed from the stored records. The checksum column is
-        not used, because an insider could have rewritten that too.
-        """
         with self._db.open() as conn:
             tar_id = self._incident(conn, incident_id)["tar_id"]
             versions = self._versions(conn, incident_id)
-        if not tar_id:
-            raise ApiError(409, "not_anchored", "This incident is still being anchored. Try again in a few seconds.")
-        try:
-            chain_id = await self._chain.chain_id()
-            if chain_id != split_tar_id(tar_id)[0]:
-                raise ApiError(409, "wrong_chain", f"{tar_id} is not on chain {chain_id}.")
-            try:
-                chain_total = await self._chain.total_versions(tar_id)
-            except NoContract:
-                chain_total = 0
-            rows = []
-            for row in versions:
-                version = row["version"]
-                stored = await self._registry.get(tar_id, row["registry_version"] or version)
-                rows.append({
-                    "version": version,
-                    "dbChecksum": record_checksum(row["record_json"]),
-                    "registryChecksum": stored["checksum"].lower() if stored else None,
-                    "chainChecksum": await self._chain.checksum(tar_id, version) if version <= chain_total else None,
-                    "anchored": bool(row["anchored"]),
-                })
-        except ChainError as exc:
-            raise ApiError(503, "chain_unreachable", str(exc)) from exc
-        except RegistryError as exc:
-            raise ApiError(503, "registry_unreachable", str(exc)) from exc
-        verdict = onchain_verdict(rows, chain_total, len(versions))
-        for row in rows:
-            del row["anchored"]
-            row["match"] = same_checksum(row["dbChecksum"], row["registryChecksum"]) and same_checksum(
-                row["dbChecksum"], row["chainChecksum"]
-            )
-        return {
-            "tarId": tar_id,
-            "chainId": chain_id,
-            "rpc": self._settings.chain_rpc,
-            "checkedAt": now_iso(),
-            "chainTotalVersions": chain_total,
-            "dbVersions": len(versions),
-            "rows": rows,
-            "verdict": verdict,
-        }
+        return await onchain_report(self._registry, self._chain, tar_id, versions, len(versions))

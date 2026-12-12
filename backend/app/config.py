@@ -19,6 +19,7 @@ class Settings:
     explorer_url: str | None
     data_dir: Path
     keys_dir: Path
+    exchange_url: str = "http://127.0.0.1:8080"
 
     @property
     def db_path(self) -> Path:
@@ -49,4 +50,5 @@ def load_settings() -> Settings:
         explorer_url=(env("EXPLORER_URL") or "").rstrip("/") or None,
         data_dir=Path(env("WITNESS_DATA_DIR") or ROOT / "backend" / "data"),
         keys_dir=Path(env("WITNESS_KEYS_DIR") or ROOT / "backend" / "keys"),
+        exchange_url=env("EXCHANGE_URL", "http://127.0.0.1:8080").rstrip("/"),
     )

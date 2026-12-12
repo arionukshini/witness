@@ -220,8 +220,9 @@ def test_the_profile_describes_every_field(api, incident, compellio):
 
 
 def test_registry_receives_canonical_bytes(api, incident, compellio):
-    record = api.get(incident).json()["versions"][0]["record"]
-    assert compellio.stored[-1]["raw"].encode() == canonicalize(record)
+    detail = api.get(incident).json()
+    sent = next(tar["raw"] for tar in compellio.stored if tar["id"] == detail["tarId"])
+    assert sent.encode() == canonicalize(detail["versions"][0]["record"])
 
 
 def test_a_lost_put_is_sent_again(api, incident, compellio):
@@ -229,7 +230,8 @@ def test_a_lost_put_is_sent_again(api, incident, compellio):
     post(api, f"{incident}/notes", actingOrg="lumen", text="Lost at first")
     wait_until(lambda: api.get(incident).json()["versions"][-1]["anchored"])
     # The Registry counted the lost one, the chain did not
-    assert compellio.stored[-1]["version"] == 3
+    tar_id = api.get(incident).json()["tarId"]
+    assert [tar["version"] for tar in compellio.stored if tar["id"] == tar_id] == [1, 2, 3]
     post(api, f"{incident}/notes", actingOrg="lumen", text="Afterwards")
     report = api.get(f"{incident}/onchain").json()
     assert report["verdict"] == "consistent" and report["chainTotalVersions"] == 3
@@ -238,13 +240,16 @@ def test_a_lost_put_is_sent_again(api, incident, compellio):
 
 @pytest.mark.parametrize("new_tar", [True, False])
 def test_an_error_after_success_makes_no_duplicate(api, incident, compellio, new_tar):
-    before = len(compellio.stored)
+    def custody_records():
+        return sum('"type":"WitnessCustodyRecord"' in tar["raw"] for tar in compellio.stored)
+
+    before = custody_records()
     compellio.fail_after_next_write = True
     if new_tar:
         assert seal(api).json()["anchored"]
     else:
         assert post(api, f"{incident}/notes", actingOrg="lumen", text="x").json()["versions"][-1]["anchored"]
-    assert len(compellio.stored) == before + 1
+    assert custody_records() == before + 1
 
 
 @pytest.mark.parametrize("fault", ["registry_up", "chain_up"])
@@ -265,7 +270,7 @@ def test_organisations_are_registered_again_after_a_chain_reset(api, compellio):
     compellio.contracts.clear()
     compellio.stored.clear()
     seal(api)  # takes an address that used to belong to an organisation
-    wait_until(lambda: len(compellio.contracts) == 7)  # with 3 profiles and 3 organisations
+    wait_until(lambda: len(compellio.contracts) == 10)  # incident, line seal, 5 profiles and 3 organisations
     wait_until(lambda: {o["tarId"] for o in api.get("/api/orgs").json()} != {o["tarId"] for o in before})
     for org in api.get("/api/orgs").json():
         stored = next(tar for tar in compellio.stored if tar["id"] == org["tarId"])
@@ -290,6 +295,11 @@ def test_an_edited_record_is_never_anchored(api, compellio, settings):
 
 
 def test_health(api, compellio):
-    assert api.get("/api/health").json() == {"registry": "ok", "chain": "ok", "chainId": 31337, "network": "local"}
-    compellio.registry_up = compellio.chain_up = False
-    assert api.get("/api/health").json() == {"registry": "down", "chain": "down", "chainId": 31337, "network": "local"}
+    def health():
+        status = api.get("/api/health").json()
+        assert status["chainId"] == 31337 and status["network"] == "local"
+        return status["registry"], status["chain"], status["exchange"]
+
+    assert health() == ("ok", "ok", "ok")
+    compellio.registry_up = compellio.chain_up = compellio.exchange_up = False
+    assert health() == ("down", "down", "down")

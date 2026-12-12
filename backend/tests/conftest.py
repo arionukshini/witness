@@ -1,8 +1,9 @@
-"""A stand-in for the Registry and the chain, with the faults we saw in the real ones.
+"""A stand-in for the Registry, the chain and BCBCTI, with the faults we saw in the real ones.
 
 It sits behind the HTTP client, so the tests also cover registry.py and chain.py.
 """
 
+import base64
 import hashlib
 import json
 import time
@@ -11,11 +12,13 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import anchoring
+from app import anchoring, exchange, recorder
 from app.chain import GET_CHECKSUM, TOTAL_VERSIONS, Chain
 from app.config import Settings
+from app.jcs import canonicalize
 from app.main import create_app
 from app.registry import Registry
+from app.taxii import Taxii
 
 
 class FakeCompellio:
@@ -28,10 +31,14 @@ class FakeCompellio:
         self.lose_next_put = False
         # The next write succeeds but the Registry answers 500
         self.fail_after_next_write = False
+        self.exchange_up = True
+        self.collection: list[tuple[dict, dict]] = []  # STIX object and manifest entry
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if request.url.host == "chain":
             return self._chain(json.loads(request.content))
+        if request.url.host == "exchange":
+            return self._exchange(request)
         if not self.registry_up:
             raise httpx.ConnectError("Registry is down")
         return self._registry(request)
@@ -39,12 +46,16 @@ class FakeCompellio:
     def _registry(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path.removeprefix("/api/v1/TAR").removeprefix("/")
         if request.method == "GET":
+            raw = path.startswith("version/raw/")
+            path = path.replace("raw/", "", 1)
             tar_id, version = path, None
             if path.startswith("version/"):
                 tar_id, _, number = path.removeprefix("version/").rpartition(":")
                 version = int(number)
             found = [t for t in self.stored if t["id"] == tar_id and version in (None, t["version"])]
-            return httpx.Response(200, json=self._view(found[-1])) if found else httpx.Response(404)
+            if not found:
+                return httpx.Response(404)
+            return httpx.Response(200, text=found[-1]["raw"]) if raw else httpx.Response(200, json=self._view(found[-1]))
         if path == "find":
             needles = json.loads(request.content).values()
             found = [self._view(t) for t in self.stored if any(needle in t["raw"] for needle in needles)]
@@ -88,6 +99,37 @@ class FakeCompellio:
         index = int(target["data"].removeprefix(GET_CHECKSUM), 16)
         return self._result("0x" + checksums[index])
 
+    def _exchange(self, request: httpx.Request) -> httpx.Response:
+        if not self.exchange_up:
+            raise httpx.ConnectError("BCBCTI is down")
+        assert request.headers["accept"] == "application/taxii+json;version=2.1"
+        path = request.url.path.removeprefix("/api/collections/default")
+        if request.method == "GET":
+            after = request.url.params.get("added_after", "")
+            found = [pair for pair in self.collection if pair[1]["date_added"] >= after]
+            return httpx.Response(200, json={"objects": [pair[path == "/manifest"] for pair in found]} if found else {})
+        objects = json.loads(request.content)["objects"]
+        for item in objects:
+            self.publish(item)
+        return httpx.Response(202, json={"id": "1", "status": "complete", "success_count": len(objects)})
+
+    def publish(self, item: dict, described: dict | None = None) -> None:
+        """Register an object. `described` lets the TAR describe a different one, as after tampering.
+
+        Like the real BCBCTI, the TAR is not canonical JSON and names the hash in base64.
+        """
+        digest = hashlib.sha256(canonicalize(described or item)).digest()
+        bundle = {"objects": [{"type": "artifact", "hashes": {"SHA-256": base64.b64encode(digest).decode()}}]}
+        body = json.dumps({"bundle": bundle, "@type": "stixBundle", "n": len(self.collection)}).encode()
+        tar = json.loads(self._registry(httpx.Request("POST", "http://registry/api/v1/TAR", content=body)).content)
+        self.collection.append((item, {
+            "id": item["id"],
+            "version": item["modified"],
+            "date_added": f"2026-12-13T10:00:00.{len(self.collection):06d}Z",
+            "x_bcbcti_registry_tar_id": tar["id"],
+            "x_bcbcti_registry_version_id": 1,
+        }))
+
     @staticmethod
     def _result(value: str) -> httpx.Response:
         return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": value})
@@ -108,6 +150,7 @@ def settings(tmp_path) -> Settings:
         explorer_url=None,
         data_dir=tmp_path / "data",
         keys_dir=tmp_path / "keys",
+        exchange_url="http://exchange",
     )
 
 
@@ -118,8 +161,15 @@ def api(compellio, settings, monkeypatch):
     monkeypatch.setattr(anchoring, "CONFIRM_INTERVAL_S", 0.01)
     monkeypatch.setattr(anchoring, "RESUBMIT_AFTER_S", 0)
     monkeypatch.setattr(anchoring, "RETRY_INTERVAL_S", 0.05)
+    monkeypatch.setattr(exchange, "SYNC_INTERVAL_S", 0.05)
+    monkeypatch.setattr(recorder, "WATCH_INTERVAL_S", 0.05)
     client = httpx.AsyncClient(transport=httpx.MockTransport(compellio.handle))
-    app = create_app(settings, Registry(settings.registry_url, client), Chain(settings.chain_rpc, client))
+    app = create_app(
+        settings,
+        Registry(settings.registry_url, client),
+        Chain(settings.chain_rpc, client),
+        Taxii(settings.exchange_url, client),
+    )
     with TestClient(app) as test_client:
         wait_until(lambda: all(org["tarId"] for org in test_client.get("/api/orgs").json()))
         yield test_client

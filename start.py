@@ -1,4 +1,4 @@
-"""Set up and run all of Witness: Registry, chain, backend, console and verifier.
+"""Set up and run all of Witness: Registry, threat exchange, chain, backend, console and verifier.
 
 Needs Docker, Python 3.11 or newer, and Node 20.19 or newer. Nothing is installed
 outside this folder. Press Ctrl+C to stop everything except the Docker containers.
@@ -48,7 +48,7 @@ def prepare() -> None:
     docker = find("docker", "Install Docker, or see infra/README.md to run without it, and start the parts by hand.")
     npm = find("npm", "Install Node.js 20.19 or newer from https://nodejs.org")
 
-    print("1/4  Compellio Registry and local chain", flush=True)
+    print("1/4  Compellio Registry, BCBCTI and local chain", flush=True)
     run(docker, "compose", "-f", "infra/docker-compose.yml", "up", "-d")
 
     print("2/4  Backend packages", flush=True)
