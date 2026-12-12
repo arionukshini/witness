@@ -1,0 +1,38 @@
+# Compellio Registry API + local Anvil chain, based on the compose file in
+# github.com/compellio/DCAP.Web.
+#
+# The private key below is Anvil's first public test key. Everyone knows it:
+# never send real funds to it and never use it on a live network.
+name: witness-infra
+
+services:
+  registry-api:
+    image: ghcr.io/compellio/dcap-web:v0.0.9
+    depends_on: [ethereum]
+    ports:
+      - "6060:8080"
+    environment:
+      DCAP__PrivateKey: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+      DCAP__BlockchainUrl: http://ethereum:8545/
+      DCAP__BlockchainId: "31337"
+      DCAP__UriPrefix: https://registry.example.com/
+      # Development turns on Swagger and CORS
+      ASPNETCORE_ENVIRONMENT: Development
+    volumes:
+      - registry-data:/data
+
+  ethereum:
+    image: ghcr.io/foundry-rs/foundry:stable
+    entrypoint: ["anvil"]
+    command: ["--host", "0.0.0.0", "--state", "/state/anvil.json", "--preserve-historical-states"]
+    # Anvil writes its state on shutdown, so give it time to finish
+    stop_grace_period: 30s
+    user: root
+    ports:
+      - "8545:8545"
+    volumes:
+      - anvil-state:/state
+
+volumes:
+  registry-data:
+  anvil-state:
