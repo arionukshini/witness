@@ -1,0 +1,39 @@
+{
+  "input": {
+    "type": "WitnessCustodyRecord",
+    "schema": 1,
+    "incidentId": "INC-2026-0042",
+    "title": "Unauthorized root login on srv01",
+    "seq": 2,
+    "event": "NOTE",
+    "at": "2026-12-12T15:05:04Z",
+    "actor": {
+      "orgId": "northpeak",
+      "orgTar": "urn:tar:eip155.31337:0x5fbdb2315678afecb367f032d93f642f64180aa3",
+      "by": "agent@srv01"
+    },
+    "summary": "Prishtinë office confirms: \"not us\" \\ ticket\t#42 → isolate srv01",
+    "trigger": null,
+    "evidence": [
+      {
+        "evidenceId": "EV-0001",
+        "name": "auth.log",
+        "source": "srv01:/var/log/auth.log",
+        "sha256": "2905208a3a3b7c228c9430461e35f6277623188b5c9d2a0fe96fabbe1d0d091e",
+        "size": 95,
+        "collectedAt": "2026-12-12T15:05:00Z",
+        "collectedBy": "northpeak"
+      }
+    ],
+    "evidenceSetSha256": "d8ca0348fdd3cc34d4f88c59e37d4fe78c7bcf573c69b5589271975b23069b90",
+    "prevChecksum": "0x988a1b939cdf6ec7b1cb9ec61a0e85560f10134f5917f965142d5479ac1b3016",
+    "handover": null,
+    "signature": {
+      "alg": "Ed25519",
+      "orgId": "northpeak",
+      "value": "yXPPUFd0ux5ZZwQlQjDirbn+8BSQwacD5/Th+apMOmGjnX1sfGg3rPa9lLIA2v1KyRflGbcqA44q2pMbWNTnBA=="
+    }
+  },
+  "canonical": "{\"actor\":{\"by\":\"agent@srv01\",\"orgId\":\"northpeak\",\"orgTar\":\"urn:tar:eip155.31337:0x5fbdb2315678afecb367f032d93f642f64180aa3\"},\"at\":\"2026-12-12T15:05:04Z\",\"event\":\"NOTE\",\"evidence\":[{\"collectedAt\":\"2026-12-12T15:05:00Z\",\"collectedBy\":\"northpeak\",\"evidenceId\":\"EV-0001\",\"name\":\"auth.log\",\"sha256\":\"2905208a3a3b7c228c9430461e35f6277623188b5c9d2a0fe96fabbe1d0d091e\",\"size\":95,\"source\":\"srv01:/var/log/auth.log\"}],\"evidenceSetSha256\":\"d8ca0348fdd3cc34d4f88c59e37d4fe78c7bcf573c69b5589271975b23069b90\",\"handover\":null,\"incidentId\":\"INC-2026-0042\",\"prevChecksum\":\"0x988a1b939cdf6ec7b1cb9ec61a0e85560f10134f5917f965142d5479ac1b3016\",\"schema\":1,\"seq\":2,\"signature\":{\"alg\":\"Ed25519\",\"orgId\":\"northpeak\",\"value\":\"yXPPUFd0ux5ZZwQlQjDirbn+8BSQwacD5/Th+apMOmGjnX1sfGg3rPa9lLIA2v1KyRflGbcqA44q2pMbWNTnBA==\"},\"summary\":\"Prishtinë office confirms: \\\"not us\\\" \\\\ ticket\\t#42 → isolate srv01\",\"title\":\"Unauthorized root login on srv01\",\"trigger\":null,\"type\":\"WitnessCustodyRecord\"}",
+  "sha256": "beea41733fa28caeb5eff7e636a46c4cfff0dbd266c0816374b3ffdc3ae25892"
+}
