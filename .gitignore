@@ -4,6 +4,7 @@
 !.env.example
 **/keys/
 **/data/
+infra/.local/
 *.pem
 
 # Python

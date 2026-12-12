@@ -42,7 +42,25 @@ Logs:
 docker compose -f infra/docker-compose.yml logs -f registry-api
 ```
 
-The Registry's files and the chain state belong together. Always reset both, never just one, or the Registry will list TARs that the chain has never heard of. After a reset, the backend's own data has to be wiped too.
+The Registry's files and the chain state belong together. Always reset both, never just one, or the Registry will list TARs that the chain has never heard of. After a reset, run `backend/scripts/reset_demo.py` too. The backend registers its organisations again by itself.
+
+## Without Docker
+
+`run_local.py` starts the same Registry version, built from Compellio's source, and the same kind of chain on the same ports. It needs git, npm and the .NET SDK (8 or newer, with the ASP.NET Core 8 runtime). The first run takes a few minutes. Stop it with Ctrl+C.
+
+Windows:
+
+```
+py infra/run_local.py
+```
+
+Linux:
+
+```
+python3 infra/run_local.py
+```
+
+Add `--reset` to start with an empty Registry and a new chain. Everything is kept in `infra/.local`, which git ignores. It does not share data with the Docker setup.
 
 ## Check that it works
 

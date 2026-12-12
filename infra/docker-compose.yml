@@ -24,8 +24,9 @@ services:
   ethereum:
     image: ghcr.io/foundry-rs/foundry:stable
     entrypoint: ["anvil"]
-    command: ["--host", "0.0.0.0", "--state", "/state/anvil.json", "--preserve-historical-states"]
-    # Anvil writes its state on shutdown, so give it time to finish
+    # Saves every 5 seconds, so a crash cannot leave the chain behind the Registry
+    command: ["--host", "0.0.0.0", "--state", "/state/anvil.json", "--state-interval", "5", "--preserve-historical-states"]
+    # Anvil also saves on shutdown, so give it time to finish
     stop_grace_period: 30s
     user: root
     ports:
