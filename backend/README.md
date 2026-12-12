@@ -43,6 +43,7 @@ Run them from the repository root with the Python in `backend/.venv`.
 | `backend/scripts/smoke.py` | Compares our checksums with the Registry's and the chain's |
 | `backend/scripts/e2e.py` | Plays the whole demo story against the running backend, insider included |
 | `backend/scripts/e2e_features.py` | The recorder, the threat exchange, redaction and reports, with a planted false warning and a killed agent. Also the best example code for all of it |
+| `backend/scripts/pretend_server.py` | Sends checkpoints like a live server, can be silenced or tampered with by a key. For work on the console without the agent |
 | `backend/scripts/reset_demo.py` | Removes all incidents, keeps keys and organisations. Works while the backend runs |
 | `-m pytest backend -c backend/pytest.ini` | Unit and API tests. They need no Registry or chain |
 

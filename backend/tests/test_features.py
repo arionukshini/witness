@@ -391,3 +391,8 @@ def test_an_agent_can_work_for_another_organisation(api):
     detail = api.get(seal(api, orgId="lumen", hostname="clinic01")).json()
     assert detail["holder"] == "lumen"
     assert detail["versions"][0]["record"]["signature"]["orgId"] == "lumen"
+
+
+def test_the_first_checkpoint_has_nothing_to_differ_from(api):
+    checkpoint(api, CLEAN, intact=False)
+    assert host(api)["changes"] == []

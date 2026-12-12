@@ -100,6 +100,8 @@ class Recorder:
             host = self._find(conn, host_id)
             last = HOSTS.last(conn, host_id)
             seq, previous = next_link(last)
+            if last is None:  # nothing to compare with yet, for example after a demo reset
+                files = [{**file, "intact": True} for file in files]
             resumed = host is None or not host["recording"] or host["silence_incident"] is not None
             record = {
                 "@context": profile_tar,
