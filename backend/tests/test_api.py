@@ -188,6 +188,34 @@ def test_insider_is_caught_and_cannot_build_on_the_edit(api, incident, settings)
     assert error(seal(api, incident_id)) == (409, "db_tampered")
 
 
+# --- TAR profiles -----------------------------------------------------------
+
+
+def test_records_point_to_their_profile(api, incident, compellio):
+    by_id = {tar["id"]: json.loads(tar["raw"]) for tar in compellio.stored}
+    record = api.get(incident).json()["versions"][0]["record"]
+    org = by_id[record["actor"]["orgTar"]]
+    for data, name in ((record, "WitnessCustodyRecord"), (org, "WitnessOrganization")):
+        assert data["type"] == name
+        root, terms = by_id[data["@context"]]["@context"]
+        assert name in terms
+        assert by_id[root]["@id"] == "https://gateway.satp.ietf.org/asset_schema/"
+
+
+def test_the_profile_describes_every_field(api, incident, compellio):
+    post(api, f"{incident}/handover", actingOrg="northpeak", to="sentinel")
+    versions = post(api, f"{incident}/handover/accept", actingOrg="sentinel").json()["versions"]
+    profile = next(json.loads(t["raw"]) for t in compellio.stored if t["id"] == versions[0]["record"]["@context"])
+
+    def fields(value):
+        if isinstance(value, dict):
+            return set(value).union(*(fields(item) for item in value.values()))
+        return set().union(*(fields(item) for item in value)) if isinstance(value, list) else set()
+
+    used = set().union(*(fields(version["record"]) for version in versions)) - {"@context"}
+    assert used <= set(profile["@context"][1])
+
+
 # --- Registry and chain faults ----------------------------------------------
 
 
@@ -237,7 +265,7 @@ def test_organisations_are_registered_again_after_a_chain_reset(api, compellio):
     compellio.contracts.clear()
     compellio.stored.clear()
     seal(api)  # takes an address that used to belong to an organisation
-    wait_until(lambda: len(compellio.contracts) == 4)
+    wait_until(lambda: len(compellio.contracts) == 7)  # with 3 profiles and 3 organisations
     wait_until(lambda: {o["tarId"] for o in api.get("/api/orgs").json()} != {o["tarId"] for o in before})
     for org in api.get("/api/orgs").json():
         stored = next(tar for tar in compellio.stored if tar["id"] == org["tarId"])

@@ -50,8 +50,8 @@ class Organizations:
                     "createdAt": now_iso(),
                 }
                 conn.execute(
-                    "INSERT INTO orgs (org_id, name, role, public_key, tar_checksum, record_json) VALUES (?,?,?,?,?,?)",
-                    (org_id, name, role, public_key, checksum(record), canonicalize(record).decode("utf-8")),
+                    "INSERT INTO orgs (org_id, name, role, public_key, record_json) VALUES (?,?,?,?,?)",
+                    (org_id, name, role, public_key, canonicalize(record).decode("utf-8")),
                 )
 
     def all(self) -> list[dict]:
@@ -62,9 +62,20 @@ class Organizations:
     def get(self, org_id: str) -> dict:
         return next(org for org in self.all() if org["org_id"] == org_id)
 
-    def set_tar(self, org_id: str, tar_id: str) -> None:
+    def record(self, org_id: str, profile_tar: str) -> dict:
+        """The identity record to register, pointing at its profile."""
+        return {**json.loads(self.get(org_id)["record_json"]), "@context": profile_tar}
+
+    def registration(self, org_id: str) -> tuple[str | None, str | None]:
+        org = self.get(org_id)
+        return org["tar_id"], org["tar_checksum"]
+
+    def save_registration(self, org_id: str, tar_id: str, data: dict) -> None:
         with self._db.open() as conn:
-            conn.execute("UPDATE orgs SET tar_id = ? WHERE org_id = ?", (tar_id, org_id))
+            conn.execute(
+                "UPDATE orgs SET tar_id = ?, tar_checksum = ?, record_json = ? WHERE org_id = ?",
+                (tar_id, checksum(data), canonicalize(data).decode("utf-8"), org_id),
+            )
 
     def sign(self, record: dict, org_id: str) -> dict:
         return crypto.sign(record, org_id, self._keys[org_id])

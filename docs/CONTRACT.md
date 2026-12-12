@@ -1,7 +1,7 @@
 # Shared contract (docs/CONTRACT.md)
 
 
-This file is the single source of truth for the three parts of Witness. If your code and this file disagree, this file wins. If this file is wrong or missing something, tell your teammate; don't silently invent a different shape. Anything marked **VERIFY** is reported by other teams' public repos and must be confirmed against our own running Registry (Swagger at the Registry URL + the official Getting Started guide) before you rely on it.
+This file is the single source of truth for the three parts of Witness. If your code and this file disagree, this file wins. If this file is wrong or missing something, tell your teammate; don't silently invent a different shape. The Registry facts were checked against our own running Registry and the official Getting Started guide on 12 December 2026.
 
 ## 1. What Witness is (one paragraph)
 
@@ -33,8 +33,8 @@ Each person works only inside their own folders. Touching another person's folde
 
 | Service | Default | Env var |
 |---|---|---|
-| Compellio Registry API | `http://localhost:6060` (**VERIFY**: other teams report 6060 and Swagger at `/swagger`; one reports 8080) | `REGISTRY_URL` |
-| Local chain RPC (Anvil or Hardhat) | `http://localhost:8545` | `CHAIN_RPC` |
+| Compellio Registry API | `http://127.0.0.1:6060`, Swagger at `/swagger` (use `127.0.0.1`: `localhost` can hang with Docker on Windows) | `REGISTRY_URL` |
+| Local chain RPC (Anvil) | `http://127.0.0.1:8545` | `CHAIN_RPC` |
 | Witness backend | `http://localhost:8000` | `VITE_API_URL` (console), `WITNESS_API` (agent) |
 | Console | `http://localhost:5173` | |
 | Verifier (static) | `http://localhost:5174` (any static server) | |
@@ -56,6 +56,7 @@ Each organisation's public identity is registered once as its **own TAR**:
 
 ```json
 {
+  "@context": "urn:tar:eip155.31337:0x… (the WitnessOrganization profile TAR)",
   "type": "WitnessOrganization",
   "schema": 1,
   "orgId": "sentinel",
@@ -73,6 +74,7 @@ Every version's `data` is a complete, self-contained **custody record**. The `ev
 
 ```json
 {
+  "@context": "urn:tar:eip155.31337:0x… (the WitnessCustodyRecord profile TAR)",
   "type": "WitnessCustodyRecord",
   "schema": 1,
   "incidentId": "INC-2026-0042",
@@ -106,13 +108,14 @@ Rules:
 - `seq` = TAR version number (version 1 = `seq: 1`).
 - `trigger` only on agent seals, otherwise `null`.
 - `handover` for `HANDOVER_OFFERED`: `{ "from": "northpeak", "to": "sentinel", "packageSha256": "<sha256 of the evidence package zip>" }`. For `HANDOVER_ACCEPTED`: `{ "from": "northpeak", "to": "sentinel", "offeredSeq": 4, "packageSha256": "<same hash, as received>" }`, and it is signed by the **receiver** (`signature.orgId = "sentinel"`).
+- `@context` is part of the data: it is hashed and signed like every other field. Hash the record as you received it, never rebuild it from known fields.
 - **No floating-point numbers anywhere in TAR data** (integers and strings only). This keeps JCS trivial and identical in Python and JavaScript.
 - **Signature:** Ed25519 over the UTF-8 bytes of `JCS(record without the "signature" key)`.
-- **Checksum (what the Registry and the chain store):** `"0x" + SHA-256(JCS(data))`. **VERIFY** in the first smoke test that our local computation equals both the Registry's returned `checksum` and the on-chain value. If the Registry hashes something else (e.g. the whole record), update this line and tell everyone.
+- **Checksum (what the Registry and the chain store):** `"0x" + SHA-256(JCS(data))`. Verified on 12 December: our local value equals the Registry's `checksum` and the on-chain value. The Registry hashes the exact bytes it receives, so always send it the JCS bytes.
 
 JCS = JSON Canonicalization Scheme, RFC 8785. With no floats, it amounts to: keys sorted by UTF-16 code units, no whitespace, standard JSON string escaping, UTF-8 output. Python: `json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)` matches for our data. JavaScript: write a ~30-line recursive canonicaliser (sort keys, `JSON.stringify` primitives). Both sides must pass the shared test vector in `docs/jcs-test-vector.json` (Arion creates it from the first real record).
 
-## 6. Compellio Registry API (as reported by other teams: **VERIFY ALL** against our Swagger)
+## 6. Compellio Registry API (verified on v0.0.9, details in `compellio-notes.md`)
 
 | Action | Call |
 |---|---|
@@ -124,13 +127,15 @@ JCS = JSON Canonicalization Scheme, RFC 8785. With no floats, it amounts to: key
 
 - TAR id format: `urn:tar:eip155.<chainId>:<contractAddress>`.
 - Responses include `id`, `version`, `checksum`, `data`.
-- The Registry may require an `@context` / profile TAR before data TARs (other teams registered a root schema + a profile first). Check the Getting Started guide.
+- The Registry accepts data without an `@context`, but the Getting Started guide says a record should point to a profile TAR. Ours do: the backend registers a root schema and two profiles on its first start.
+- `find` ignores the field name and matches the value anywhere in the stored text.
+- A `201` from `PUT` does not prove anchoring. Only a read from the chain does.
 - The Registry does **not** handle parallel writes. The backend serialises every write through one lock/queue.
 - On public testnets it can return HTTP 500 while still succeeding (it reads the receipt too early). After a 500, read back before retrying.
 
 On-chain, per TAR contract (read-only `eth_call`, no wallet needed):
-- `totalVersions()`: number of versions. Reported selector `0x0644f83a` (**VERIFY** with keccak256).
-- `getChecksum(uint256 index)`: **0-based**, so version `n` is index `n-1`. Reported selector `0x4c9c2757` (**VERIFY**, and verify the return type: bytes32 vs string).
+- `totalVersions()`: number of versions. Selector `0x0644f83a`.
+- `getChecksum(uint256 index)`: **0-based**, so version `n` is index `n-1`. Selector `0x4c9c2757`, returns `bytes32`.
 - `eth_chainId` must equal the chain id inside the TAR id.
 
 ## 7. Backend REST API (`http://localhost:8000`)
@@ -152,7 +157,7 @@ Acting org: write endpoints take `"actingOrg": "northpeak" | "lumen" | "sentinel
 | `POST /api/incidents/{id}/handover/accept` | Receiver countersigns | `{ actingOrg }` → `IncidentDetail` |
 | `POST /api/incidents/{id}/close` | Close | `{ actingOrg }` → `IncidentDetail` |
 | `GET /api/incidents/{id}/onchain` | Compare DB vs Registry vs chain, read live | `OnchainReport` |
-| `GET /api/incidents/{id}/package` | Download evidence package zip | `application/zip` |
+| `GET /api/incidents/{id}/package` | Download evidence package zip. `?offeredSeq=N` gives the exact zip handed over with offer `N` | `application/zip` |
 | `GET /api/incidents/{id}/evidence/{evidenceId}/diff` | Sealed copy vs latest drift report | `{ evidenceId, name, removed: [lines], added: [lines], unifiedDiff: "..." }` |
 | `POST /api/agent/seal` | Agent seal (multipart: `files[]`, `meta` JSON string) | → `{ incidentId, tarId, version, checksum, anchored, msFromDetection }` |
 | `POST /api/agent/heartbeat` | Agent reports current state of watched files | `{ hostname, incidentId, files: [{ source, sha256, size, appendOnly }] }` → `{ ok: true }` |
@@ -166,6 +171,8 @@ Acting org: write endpoints take `"actingOrg": "northpeak" | "lumen" | "sentinel
   "rule": "root-login", "line": "<matched log line>", "detectedAt": "2026-12-13T09:14:05Z",
   "sources": { "auth.log": "srv01:/var/log/auth.log" } }
 ```
+`meta` for `/api/agent/drift`: `{ "hostname": "srv01", "incidentId": "INC-2026-0042", "source": "srv01:/var/log/auth.log" }`.
+
 If `incidentId` is null, the backend creates a new incident whose version 1 is `SEALED` (not `OPENED`).
 
 `appendOnly` in the heartbeat is `true` when the file's current bytes still start with exactly the bytes that were sealed (normal log growth). It is `false` when anything sealed was removed or changed. Only `appendOnly: false` makes an item `source_modified`, and then the agent also uploads the current content to `/api/agent/drift` so the console can show the removed lines.
@@ -203,7 +210,7 @@ interface EvidenceItem {
   currentSha256: string | null;             // latest hash seen at source (from heartbeat)
 }
 
-interface IncidentDetail extends IncidentSummary {
+interface IncidentDetail extends Omit<IncidentSummary, "versions"> {
   description: string;
   versions: CustodyVersion[];               // oldest first
   evidence: EvidenceItem[];
@@ -248,7 +255,7 @@ WITNESS-INC-2026-0042-v4.zip
   "organizations": [
     { "orgId": "northpeak", "tarId": "urn:tar:…", "version": 1, "checksum": "0x…", "data": { /* WitnessOrganization */ } }
   ],
-  "chain": { "chainId": 31337, "rpcHint": "http://localhost:8545", "explorer": null },
+  "chain": { "chainId": 31337, "rpcHint": "http://127.0.0.1:8545", "explorer": null },
   "files": [ { "evidenceId": "EV-0001", "path": "evidence/EV-0001__auth.log" } ]
 }
 ```
@@ -273,7 +280,7 @@ Every result is a plain-language line with a green/amber/red state, e.g. "auth.l
 
 1. The agent watches `demo/server/var/log/` (a folder that stands in for srv01).
 2. `demo/attack.py` writes a brute force, then a root login from 185.220.101.7, then `sudo useradd backdoor`.
-3. The agent detects it and seals within ~2 s. The console shows the new incident: "Sealed 1.8 s after detection · v1 · anchored".
+3. The agent detects it and seals within ~2 s. The console shows the new incident: "Sealed 1.8 s after detection · v1", and "anchored" about 4 s later (creating a TAR takes the Registry that long).
 4. `demo/cleanup.py` (the attacker) deletes their lines from `auth.log`. The heartbeat flags `source_modified`, and the console shows the removed lines in red.
 5. Acting as NorthPeak, hand over to Sentinel Forensics. Acting as Sentinel, accept (countersigned).
 6. `demo/insider_tamper.py` (a NorthPeak insider) edits the stored evidence copy and also rewrites its hash in the database, so our own database looks consistent. The console's "Check against blockchain" shows `db_tampered`.
@@ -286,6 +293,6 @@ Every result is a plain-language line with a green/amber/red state, e.g. "auth.l
   - `orgs(org_id PK, name, role, public_key, tar_id, tar_checksum)`
   - `incidents(incident_id PK, title, description, status, tar_id, holder, created_at)`
   - `versions(incident_id, version, record_json, checksum, anchored INTEGER, created_at, PK(incident_id, version))`
-  - `evidence(evidence_id PK, incident_id, name, source, sha256, size, stored_path, collected_at, collected_by)`
+  - `evidence(evidence_id, incident_id, name, source, sha256, size, stored_path, collected_at, collected_by, PK(incident_id, evidence_id))`: ids restart at `EV-0001` in every incident
   - `source_state(incident_id, source, current_sha256, current_size, reported_at, drift_path, PK(incident_id, source))`
 - `insider_tamper.py` simulates a NorthPeak insider with full database rights. It changes the stored copy, then rewrites `evidence.sha256`/`size` **and** the matching entry inside the latest `versions.record_json`, so the database is internally consistent. Only the chain can tell.

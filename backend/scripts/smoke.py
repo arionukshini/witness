@@ -1,7 +1,7 @@
 """Registry round trip: do our checksums equal the Registry's and the chain's?
 
-Registers an organisation TAR and an incident TAR, adds a second version to the
-incident, then reads everything back from the Registry and straight from the
+Registers our TAR profiles, an organisation and an incident, adds a second
+version to the incident, then reads everything back from the Registry and straight from the
 chain over JSON-RPC.
 
 Usage: python backend/scripts/smoke.py [--write-vector]
@@ -23,10 +23,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
+from app import profiles  # noqa: E402
 from app.jcs import canonicalize, checksum, sha256_hex  # noqa: E402
 
-REGISTRY_URL = os.environ.get("REGISTRY_URL", "http://localhost:6060").rstrip("/")
-CHAIN_RPC = os.environ.get("CHAIN_RPC", "http://localhost:8545")
+REGISTRY_URL = os.environ.get("REGISTRY_URL", "http://127.0.0.1:6060").rstrip("/")
+CHAIN_RPC = os.environ.get("CHAIN_RPC", "http://127.0.0.1:8545")
 VECTOR_PATH = ROOT / "docs" / "jcs-test-vector.json"
 
 # First 4 bytes of keccak256 of the signature
@@ -67,6 +68,18 @@ def registry(client: httpx.Client, method: str, path: str, data: dict | None = N
     if response.is_error:
         raise ServiceError(f"{method} {path} returned {response.status_code}: {response.text[:800]}")
     return response.json()
+
+
+def register_profile(client: httpx.Client, data: dict) -> str:
+    """Profiles never change, so use the one that is already there."""
+    body = canonicalize({"data": canonicalize(data).decode("utf-8")})
+    try:
+        found = client.post(f"{REGISTRY_URL}/api/v1/TAR/find", content=body, headers={"Content-Type": "application/json"})
+    except httpx.HTTPError as exc:
+        raise ServiceError(f"Registry at {REGISTRY_URL} did not answer: {exc}") from exc
+    if found.status_code == 200:
+        return found.json()[0]["id"]
+    return registry(client, "POST", "/api/v1/TAR", data)["id"]
 
 
 # --- Chain ----------------------------------------------------------------
@@ -132,8 +145,9 @@ def wait_for_versions(client: httpx.Client, address: str, expected: int) -> int:
 # --- Sample data (contract sections 4 and 5) --------------------------------
 
 
-def organization(key: Ed25519PrivateKey) -> dict:
+def organization(key: Ed25519PrivateKey, profile: str) -> dict:
     return {
+        "@context": profile,
         "type": "WitnessOrganization",
         "schema": 1,
         "orgId": "northpeak",
@@ -145,9 +159,10 @@ def organization(key: Ed25519PrivateKey) -> dict:
     }
 
 
-def custody_record(key: Ed25519PrivateKey, org_tar: str, seq: int, event: str, summary: str,
+def custody_record(key: Ed25519PrivateKey, profile: str, org_tar: str, seq: int, event: str, summary: str,
                    trigger: dict | None, evidence: list, prev: str | None) -> dict:
     record = {
+        "@context": profile,
         "type": "WitnessCustodyRecord",
         "schema": 1,
         "incidentId": "INC-2026-0042",
@@ -220,8 +235,12 @@ def run(client: httpx.Client, write_vector: bool) -> bool:
     good = check_selectors(client)
 
     print("\nRegistry calls")
+    root = register_profile(client, profiles.ROOT)
+    custody = register_profile(client, profiles.custody_profile(root))
+    organizations = register_profile(client, profiles.organization_profile(root))
+
     key = Ed25519PrivateKey.generate()
-    org = organization(key)
+    org = organization(key, organizations)
     org_tar = registry(client, "POST", "/api/v1/TAR", org)["id"]
 
     line = "Dec 13 09:14:05 srv01 sshd[812]: Accepted password for root from 185.220.101.7 port 51122 ssh2"
@@ -235,11 +254,11 @@ def run(client: httpx.Client, write_vector: bool) -> bool:
         "collectedAt": now(),
         "collectedBy": "northpeak",
     }]
-    first = custody_record(key, org_tar, 1, "SEALED", "Auto-sealed after detection: root login from 185.220.101.7",
+    first = custody_record(key, custody, org_tar, 1, "SEALED", "Auto-sealed after detection: root login from 185.220.101.7",
                            {"rule": "root-login", "line": line}, evidence, None)
     incident = registry(client, "POST", "/api/v1/TAR", first)["id"]
     # Quotes, a backslash, a tab and non-ASCII text, to exercise the canonicaliser
-    second = custody_record(key, org_tar, 2, "NOTE", 'Prishtinë office confirms: "not us" \\ ticket\t#42 → isolate srv01',
+    second = custody_record(key, custody, org_tar, 2, "NOTE", 'Prishtinë office confirms: "not us" \\ ticket\t#42 → isolate srv01',
                             None, evidence, checksum(first))
     registry(client, "PUT", f"/api/v1/TAR/{incident}", second)
 

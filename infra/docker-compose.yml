@@ -10,7 +10,8 @@ services:
     image: ghcr.io/compellio/dcap-web:v0.0.9
     depends_on: [ethereum]
     ports:
-      - "6060:8080"
+      # IPv4 only: Docker Desktop on Windows accepts IPv6 connections here but never answers
+      - "127.0.0.1:6060:8080"
     environment:
       DCAP__PrivateKey: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
       DCAP__BlockchainUrl: http://ethereum:8545/
@@ -22,7 +23,7 @@ services:
       - registry-data:/data
 
   ethereum:
-    image: ghcr.io/foundry-rs/foundry:stable
+    image: ghcr.io/foundry-rs/foundry:v1.5.1
     entrypoint: ["anvil"]
     # Saves every 5 seconds, so a crash cannot leave the chain behind the Registry
     command: ["--host", "0.0.0.0", "--state", "/state/anvil.json", "--state-interval", "5", "--preserve-historical-states"]
@@ -30,7 +31,7 @@ services:
     stop_grace_period: 30s
     user: root
     ports:
-      - "8545:8545"
+      - "127.0.0.1:8545:8545"
     volumes:
       - anvil-state:/state
 

@@ -32,7 +32,7 @@ cd backend
 - Settings come from `.env` in the repository root, see `.env.example`. Without one, the defaults work and the agent token is `change-me`.
 - Interactive API docs: http://localhost:8000/docs
 
-The first start registers the three organisations, which takes about 15 seconds. Until then, write calls answer `503 registry_not_ready`.
+The first start registers three TAR profiles and the three organisations, which takes about 25 seconds. Until then, write calls answer `503 registry_not_ready`.
 
 ## Scripts
 
@@ -65,6 +65,18 @@ For the insider script:
 - `evidence.stored_path` is relative to `backend/data`.
 
 Error codes: `invalid_request`, `no_files`, `file_too_large`, `bad_agent_token`, `incident_not_found`, `evidence_not_found`, `package_not_found`, `no_drift`, `same_org`, `not_holder`, `not_recipient`, `handover_pending`, `no_pending_handover`, `incident_closed`, `not_anchored`, `package_altered`, `db_tampered`, `wrong_chain`, `registry_not_ready`, `registry_unreachable`, `chain_unreachable`.
+
+## TAR profiles
+
+In the Compellio model a record points to a profile TAR that says what its fields mean. `app/profiles.py` registers three, and every record names its own in `@context`:
+
+```
+root asset schema (from the DCAP.Web README)
+├── WitnessCustodyRecord   <- every version of an incident
+└── WitnessOrganization    <- every organisation
+```
+
+A field added to a record must also be added to its profile. A test checks this.
 
 ## How anchoring works
 

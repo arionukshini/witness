@@ -11,10 +11,12 @@ import logging
 import sqlite3
 import time
 
+from . import profiles
 from .chain import Chain, ChainError, NoContract, split_tar_id
 from .db import Database
 from .jcs import checksum, same_checksum
 from .orgs import Organizations
+from .profiles import Profiles
 from .registry import Registry, RegistryError
 
 log = logging.getLogger("witness.anchoring")
@@ -35,33 +37,43 @@ class ChecksumMismatch(AnchorError):
 
 
 class Anchorer:
-    def __init__(self, db: Database, registry: Registry, chain: Chain, orgs: Organizations):
+    def __init__(self, db: Database, registry: Registry, chain: Chain, orgs: Organizations, profiles: Profiles):
         self._db = db
         self._registry = registry
         self._chain = chain
         self._orgs = orgs
+        self._profiles = profiles
         self._busy = asyncio.Lock()
 
-    # --- Organisations ------------------------------------------------------
+    # --- Profiles and organisations -----------------------------------------
 
-    async def register_orgs(self) -> None:
+    async def register_identities(self) -> None:
+        """Make sure our profiles and organisations exist as TARs on this chain."""
         async with self._busy:
+            root = await self._ensure(self._profiles, "root", profiles.ROOT)
+            await self._ensure(self._profiles, "custody", profiles.custody_profile(root))
+            organization = await self._ensure(self._profiles, "organization", profiles.organization_profile(root))
             for org in self._orgs.all():
-                await self._register_org(org)
+                org_id = org["org_id"]
+                await self._ensure(self._orgs, org_id, self._orgs.record(org_id, organization))
 
-    async def _register_org(self, org: dict) -> None:
-        if org["tar_id"]:
+    async def _ensure(self, store: Profiles | Organizations, name: str, data: dict) -> str:
+        """Register this data once and return its TAR id."""
+        expected = checksum(data)
+        tar_id, known = store.registration(name)
+        if tar_id and same_checksum(known, expected):
             try:
-                await self._check(org["tar_id"], 1, org["tar_checksum"])
-                return
+                await self._check(tar_id, 1, expected)
+                return tar_id
             except (NoContract, ChecksumMismatch):
                 # Local chains hand out the same addresses again after a reset
-                log.warning("The chain does not know %s any more: registering it again", org["org_id"])
-        tar = await self._registry.create(json.loads(org["record_json"]))
-        if not await self._confirm(tar["id"], 1, org["tar_checksum"]):
-            raise AnchorError(f"{org['org_id']} is not on the chain yet")
-        self._orgs.set_tar(org["org_id"], tar["id"])
-        log.info("Registered %s as %s", org["org_id"], tar["id"])
+                log.warning("The chain does not know %s any more: registering it again", name)
+        tar = await self._registry.create(data)
+        if not await self._confirm(tar["id"], 1, expected):
+            raise AnchorError(f"{name} is not on the chain yet")
+        store.save_registration(name, tar["id"], data)
+        log.info("Registered %s as %s", name, tar["id"])
+        return tar["id"]
 
     # --- Incidents ----------------------------------------------------------
 
@@ -161,7 +173,7 @@ class Anchorer:
         while True:
             try:
                 # Every time, because a local chain can be reset under us
-                await self.register_orgs()
+                await self.register_identities()
                 with self._db.open() as conn:
                     rows = conn.execute("SELECT DISTINCT incident_id FROM versions WHERE anchored = 0").fetchall()
                 for row in rows:

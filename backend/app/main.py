@@ -23,6 +23,7 @@ from .db import Database
 from .errors import ApiError
 from .incidents import Incidents, Upload, base_name
 from .orgs import Organizations, public_view
+from .profiles import Profiles
 from .registry import Registry
 
 log = logging.getLogger("witness.api")
@@ -148,9 +149,10 @@ def create_app(
         db.create()
         orgs = Organizations(settings, db)
         orgs.create_missing()
-        anchorer = Anchorer(db, registry, chain, orgs)
+        profiles = Profiles(db)
+        anchorer = Anchorer(db, registry, chain, orgs, profiles)
         app.state.orgs = orgs
-        app.state.incidents = Incidents(settings, db, orgs, registry, chain, anchorer)
+        app.state.incidents = Incidents(settings, db, orgs, profiles, registry, chain, anchorer)
         worker = asyncio.create_task(anchorer.run_forever())
         yield
         worker.cancel()

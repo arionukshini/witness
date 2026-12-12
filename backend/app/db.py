@@ -6,6 +6,12 @@ from contextlib import contextmanager
 from pathlib import Path
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS profiles (
+    name TEXT PRIMARY KEY,
+    tar_id TEXT NOT NULL,
+    checksum TEXT NOT NULL,
+    record_json TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS orgs (
     org_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,

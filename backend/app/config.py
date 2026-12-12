@@ -42,8 +42,8 @@ def load_settings() -> Settings:
     _load_env_file(ROOT / ".env")
     env = os.environ.get
     return Settings(
-        registry_url=env("REGISTRY_URL", "http://localhost:6060").rstrip("/"),
-        chain_rpc=env("CHAIN_RPC", "http://localhost:8545"),
+        registry_url=env("REGISTRY_URL", "http://127.0.0.1:6060").rstrip("/"),
+        chain_rpc=env("CHAIN_RPC", "http://127.0.0.1:8545"),
         chain_id=int(env("CHAIN_ID", "31337")),
         agent_token=env("WITNESS_AGENT_TOKEN", DEFAULT_TOKEN),
         explorer_url=(env("EXPLORER_URL") or "").rstrip("/") or None,

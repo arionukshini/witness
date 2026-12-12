@@ -18,6 +18,7 @@ from .db import Database
 from .errors import ApiError
 from .jcs import canonicalize, checksum, same_checksum, sha256_hex
 from .orgs import AGENT_ORG, Organizations, package_view
+from .profiles import Profiles
 from .registry import Registry, RegistryError
 
 log = logging.getLogger("witness.incidents")
@@ -100,6 +101,7 @@ class Incidents:
         settings: Settings,
         db: Database,
         orgs: Organizations,
+        profiles: Profiles,
         registry: Registry,
         chain: Chain,
         anchorer: Anchorer,
@@ -107,6 +109,7 @@ class Incidents:
         self._settings = settings
         self._db = db
         self._orgs = orgs
+        self._profiles = profiles
         self._registry = registry
         self._chain = chain
         self._anchorer = anchorer
@@ -215,7 +218,8 @@ class Incidents:
 
     def _ready_org(self, org_id: str) -> dict:
         org = self._orgs.get(org_id)
-        if not org["tar_id"]:
+        profile_tar, _ = self._profiles.registration("custody")
+        if not org["tar_id"] or not profile_tar:
             raise ApiError(
                 503, "registry_not_ready", f"{org['name']} is not registered on the chain yet. Try again shortly."
             )
@@ -271,7 +275,9 @@ class Incidents:
         """Build, sign and save the next version. Anchoring happens afterwards."""
         versions = self._versions(conn, incident_id)
         evidence = [evidence_entry(row) for row in self._evidence_rows(conn, incident_id)]
+        profile_tar, _ = self._profiles.registration("custody")
         record = {
+            "@context": profile_tar,
             "type": "WitnessCustodyRecord",
             "schema": 1,
             "incidentId": incident_id,

@@ -1,15 +1,16 @@
 {
   "input": {
+    "@context": "urn:tar:eip155.31337:0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
     "type": "WitnessCustodyRecord",
     "schema": 1,
     "incidentId": "INC-2026-0042",
     "title": "Unauthorized root login on srv01",
     "seq": 2,
     "event": "NOTE",
-    "at": "2026-12-12T15:05:04Z",
+    "at": "2026-12-12T19:17:27Z",
     "actor": {
       "orgId": "northpeak",
-      "orgTar": "urn:tar:eip155.31337:0x5fbdb2315678afecb367f032d93f642f64180aa3",
+      "orgTar": "urn:tar:eip155.31337:0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
       "by": "agent@srv01"
     },
     "summary": "Prishtinë office confirms: \"not us\" \\ ticket\t#42 → isolate srv01",
@@ -21,19 +22,19 @@
         "source": "srv01:/var/log/auth.log",
         "sha256": "2905208a3a3b7c228c9430461e35f6277623188b5c9d2a0fe96fabbe1d0d091e",
         "size": 95,
-        "collectedAt": "2026-12-12T15:05:00Z",
+        "collectedAt": "2026-12-12T19:17:23Z",
         "collectedBy": "northpeak"
       }
     ],
-    "evidenceSetSha256": "d8ca0348fdd3cc34d4f88c59e37d4fe78c7bcf573c69b5589271975b23069b90",
-    "prevChecksum": "0x988a1b939cdf6ec7b1cb9ec61a0e85560f10134f5917f965142d5479ac1b3016",
+    "evidenceSetSha256": "8b2d51e85156da396e84e4b2d158bd4332cb52471d94e707d18d6e8f435dd48d",
+    "prevChecksum": "0x581883646b67b000664063ab353ea6b609a32bbb075aae2e15e9b3e94bbd6b74",
     "handover": null,
     "signature": {
       "alg": "Ed25519",
       "orgId": "northpeak",
-      "value": "yXPPUFd0ux5ZZwQlQjDirbn+8BSQwacD5/Th+apMOmGjnX1sfGg3rPa9lLIA2v1KyRflGbcqA44q2pMbWNTnBA=="
+      "value": "UocmXkTUIgUZSzu0XD6JlFL4YJJc6zj3NW0BySVLnd44VFlm8LQRDDTx7q8d+LTk1F+9gjcuqLIxGPuZFzA5AA=="
     }
   },
-  "canonical": "{\"actor\":{\"by\":\"agent@srv01\",\"orgId\":\"northpeak\",\"orgTar\":\"urn:tar:eip155.31337:0x5fbdb2315678afecb367f032d93f642f64180aa3\"},\"at\":\"2026-12-12T15:05:04Z\",\"event\":\"NOTE\",\"evidence\":[{\"collectedAt\":\"2026-12-12T15:05:00Z\",\"collectedBy\":\"northpeak\",\"evidenceId\":\"EV-0001\",\"name\":\"auth.log\",\"sha256\":\"2905208a3a3b7c228c9430461e35f6277623188b5c9d2a0fe96fabbe1d0d091e\",\"size\":95,\"source\":\"srv01:/var/log/auth.log\"}],\"evidenceSetSha256\":\"d8ca0348fdd3cc34d4f88c59e37d4fe78c7bcf573c69b5589271975b23069b90\",\"handover\":null,\"incidentId\":\"INC-2026-0042\",\"prevChecksum\":\"0x988a1b939cdf6ec7b1cb9ec61a0e85560f10134f5917f965142d5479ac1b3016\",\"schema\":1,\"seq\":2,\"signature\":{\"alg\":\"Ed25519\",\"orgId\":\"northpeak\",\"value\":\"yXPPUFd0ux5ZZwQlQjDirbn+8BSQwacD5/Th+apMOmGjnX1sfGg3rPa9lLIA2v1KyRflGbcqA44q2pMbWNTnBA==\"},\"summary\":\"Prishtinë office confirms: \\\"not us\\\" \\\\ ticket\\t#42 → isolate srv01\",\"title\":\"Unauthorized root login on srv01\",\"trigger\":null,\"type\":\"WitnessCustodyRecord\"}",
-  "sha256": "beea41733fa28caeb5eff7e636a46c4cfff0dbd266c0816374b3ffdc3ae25892"
+  "canonical": "{\"@context\":\"urn:tar:eip155.31337:0xe7f1725e7734ce288f8367e1bb143e90bb3f0512\",\"actor\":{\"by\":\"agent@srv01\",\"orgId\":\"northpeak\",\"orgTar\":\"urn:tar:eip155.31337:0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9\"},\"at\":\"2026-12-12T19:17:27Z\",\"event\":\"NOTE\",\"evidence\":[{\"collectedAt\":\"2026-12-12T19:17:23Z\",\"collectedBy\":\"northpeak\",\"evidenceId\":\"EV-0001\",\"name\":\"auth.log\",\"sha256\":\"2905208a3a3b7c228c9430461e35f6277623188b5c9d2a0fe96fabbe1d0d091e\",\"size\":95,\"source\":\"srv01:/var/log/auth.log\"}],\"evidenceSetSha256\":\"8b2d51e85156da396e84e4b2d158bd4332cb52471d94e707d18d6e8f435dd48d\",\"handover\":null,\"incidentId\":\"INC-2026-0042\",\"prevChecksum\":\"0x581883646b67b000664063ab353ea6b609a32bbb075aae2e15e9b3e94bbd6b74\",\"schema\":1,\"seq\":2,\"signature\":{\"alg\":\"Ed25519\",\"orgId\":\"northpeak\",\"value\":\"UocmXkTUIgUZSzu0XD6JlFL4YJJc6zj3NW0BySVLnd44VFlm8LQRDDTx7q8d+LTk1F+9gjcuqLIxGPuZFzA5AA==\"},\"summary\":\"Prishtinë office confirms: \\\"not us\\\" \\\\ ticket\\t#42 → isolate srv01\",\"title\":\"Unauthorized root login on srv01\",\"trigger\":null,\"type\":\"WitnessCustodyRecord\"}",
+  "sha256": "23a819626bb38f2686aee071d66ba6377f86bd2d2dac5c6a85657e9e4058652b"
 }

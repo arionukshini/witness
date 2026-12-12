@@ -6,9 +6,11 @@ Owner: Arion. Please ask before changing anything here.
 
 | Service | URL |
 |---|---|
-| Registry API | http://localhost:6060 |
-| Swagger | http://localhost:6060/swagger |
-| Chain JSON-RPC | http://localhost:8545 (chain id 31337) |
+| Registry API | http://127.0.0.1:6060 |
+| Swagger | http://127.0.0.1:6060/swagger |
+| Chain JSON-RPC | http://127.0.0.1:8545 (chain id 31337) |
+
+Use `127.0.0.1`, not `localhost`. On Windows, `localhost` is tried over IPv6 first, which Docker does not serve here.
 
 ## Prerequisites
 

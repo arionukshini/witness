@@ -2,7 +2,9 @@
 
 Facts we observed on a running Registry, not assumptions. Where a reason is given, it comes from the Registry's source code.
 
-**Setup, 12 December 2026:** DCAP.Web v0.0.9 (commit `341ddd7`) built from source and run on Windows with .NET 8, against Anvil 1.7.1, chain id 31337. The image `ghcr.io/compellio/dcap-web:v0.0.9` comes from the same tag, and `latest` pointed at the same digest that day. `infra/docker-compose.yml` itself had not been run when this was written.
+**Setup, 12 December 2026:** `infra/docker-compose.yml` on Windows 11 with Docker Desktop: `ghcr.io/compellio/dcap-web:v0.0.9` (the same digest as `latest` that day) and Anvil 1.5.1, chain id 31337. The failure tests (chain down, parallel writes) were made on v0.0.9 built from source, against Anvil 1.7.1.
+
+v0.0.8 or later is required: the organisers announced that it fixes a bug in updating TARs.
 
 To reproduce the main result: `python backend/scripts/smoke.py`.
 
@@ -54,7 +56,7 @@ A `POST` response:
 - TAR ids contain the contract address in lowercase with `0x`. Lookups are case-sensitive: the same address in uppercase gives `404`.
 - `find` ignores the field name. `{"no.such.field": "INC-2026-0042"}` returned the same two versions as `{"data.incidentId": "INC-2026-0042"}`. It matches the value anywhere in the stored text.
 - Sending the same data twice creates another version.
-- No `@context` or profile TAR is needed. Plain data was accepted as it is.
+- No `@context` or profile TAR is enforced: plain data was accepted as it is. The official Getting Started guide still says a record should point to a profile, so ours do (see `backend/app/profiles.py`).
 
 ## Chain
 
@@ -80,6 +82,15 @@ Read-only `eth_call` on the contract address from the TAR id.
 | `GET` | about 0.01 s |
 
 `POST` can't be faster than 4 s: the Registry has two fixed 2-second waits after deploying. The first version of an incident is therefore sealed straight away but anchored about 4 s later.
+
+## Docker Desktop on Windows
+
+With the ports published on all interfaces, connections over IPv6 were accepted but never answered, and `localhost` tries IPv6 first. The compose file therefore publishes on `127.0.0.1` only. The chain and the Registry's files survived `down` followed by `up`.
+
+## Official sources
+
+- [Challenge page with the Getting Started guide, brief and report template](https://kutia.net/block-jump-kosovo/open-innovation-challenges/)
+- [DCAP.Web](https://github.com/compellio/DCAP.Web)
 
 ## Errors
 

@@ -89,7 +89,7 @@ def serve(registry: Path, anvil: Path) -> int:
     data.mkdir(parents=True, exist_ok=True)
     environment = {
         **os.environ,
-        "ASPNETCORE_URLS": "http://localhost:6060",
+        "ASPNETCORE_URLS": "http://127.0.0.1:6060",
         "ASPNETCORE_ENVIRONMENT": "Development",
         "DCAP__PrivateKey": TEST_KEY,
         "DCAP__BlockchainUrl": "http://127.0.0.1:8545/",
@@ -101,15 +101,15 @@ def serve(registry: Path, anvil: Path) -> int:
     processes = []
     try:
         chain = subprocess.Popen([
-            anvil, "--quiet", "--host", "127.0.0.1", "--host", "::1",
+            anvil, "--quiet", "--host", "127.0.0.1",
             "--state", STATE / "anvil.json", "--state-interval", "5", "--preserve-historical-states",
         ])
         processes.append(chain)
         wait_for("http://127.0.0.1:8545", chain, b'{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}')
         api = subprocess.Popen([tool("dotnet"), registry], cwd=REGISTRY, env=environment)
         processes.append(api)
-        wait_for("http://localhost:6060/swagger/v1/swagger.json", api)
-        print("\nRegistry  http://localhost:6060/swagger\nChain     http://localhost:8545\nStop with Ctrl+C.\n", flush=True)
+        wait_for("http://127.0.0.1:6060/swagger/v1/swagger.json", api)
+        print("\nRegistry  http://127.0.0.1:6060/swagger\nChain     http://127.0.0.1:8545\nStop with Ctrl+C.\n", flush=True)
         while all(process.poll() is None for process in processes):
             time.sleep(1)
         print("One of the services stopped, shutting down.", file=sys.stderr)
