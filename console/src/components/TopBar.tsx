@@ -44,20 +44,27 @@ function ActingAs() {
 
 function Status() {
   const { health, unreachable } = useSession();
-  const up = (part: "registry" | "chain") => !unreachable && health?.[part] === "ok";
-  const network = health && !unreachable ? (health.network === "local" ? "local chain" : health.network) : null;
+  if (!unreachable && !health) return null;
   return (
     <ul className="flex items-center gap-5 text-[15px] text-muted" aria-label="Services">
-      {(["registry", "chain"] as const).map((part) => (
-        <li key={part} className="flex items-center gap-2">
-          <span className={`size-2 rounded-full ${up(part) ? "bg-ok" : health || unreachable ? "bg-fail" : "bg-muted"}`} aria-hidden />
-          <span className={up(part) ? "" : "text-fail"}>
-            {part === "registry" ? "Registry" : "Chain"}
-            {!up(part) && (health || unreachable) ? " down" : ""}
-          </span>
-        </li>
-      ))}
-      {network && <li>{network}</li>}
+      {unreachable || !health ? (
+        <Service name="Backend" up={false} />
+      ) : (
+        <>
+          <Service name="Registry" up={health.registry === "ok"} />
+          <Service name="Chain" up={health.chain === "ok"} />
+          <li>{health.network === "local" ? "local chain" : health.network}</li>
+        </>
+      )}
     </ul>
+  );
+}
+
+function Service({ name, up }: { name: string; up: boolean }) {
+  return (
+    <li className={`flex items-center gap-2 ${up ? "" : "text-fail"}`}>
+      <span className={`size-2 rounded-full ${up ? "bg-ok" : "bg-fail"}`} aria-hidden />
+      {up ? name : `${name} down`}
+    </li>
   );
 }

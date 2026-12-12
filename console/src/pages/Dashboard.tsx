@@ -57,7 +57,7 @@ export function Dashboard() {
           </p>
         </div>
       )}
-      <ul className="grid gap-4">
+      <ul className="grid grid-cols-1 gap-4">
         {incidents?.map((incident) => (
           <IncidentCard key={incident.incidentId} incident={incident} />
         ))}
@@ -72,7 +72,7 @@ function IncidentCard({ incident }: { incident: IncidentSummary }) {
   const { nameOf } = useSession();
   return (
     <li className="arrive relative flex flex-wrap items-center gap-x-10 gap-y-5 rounded-2xl border border-line bg-panel p-6 hover:border-[#44474e]">
-      <div className="min-w-0 flex-1 basis-96">
+      <div className="min-w-0 flex-1 basis-72 sm:basis-96">
         <h2 className="text-[21px] font-semibold tracking-tight">
           {/* The link covers the card, so the whole card can be clicked */}
           <Link to={`/incidents/${incidentId}`} className="after:absolute after:inset-0 after:rounded-2xl">
@@ -98,7 +98,7 @@ function IncidentCard({ incident }: { incident: IncidentSummary }) {
           )}
         </p>
       </div>
-      <dl className="flex gap-3">
+      <dl className="flex gap-2 sm:gap-3">
         <Count label="Evidence records" value={counts.evidence} />
         <Count label="Verified" value={counts.verified} tone="text-ok" />
         <Count label="Compromised" value={counts.compromised} tone="text-fail" />
@@ -109,8 +109,8 @@ function IncidentCard({ incident }: { incident: IncidentSummary }) {
 
 function Count({ label, value, tone = "" }: { label: string; value: number; tone?: string }) {
   return (
-    <div className="flex w-30 flex-col-reverse rounded-xl bg-page px-4 py-3 sm:w-40">
-      <dt className="text-[15px] text-muted">{label}</dt>
+    <div className="flex flex-col-reverse justify-end rounded-xl bg-page px-3 py-3 sm:w-40 sm:px-4">
+      <dt className="text-[13px] text-muted sm:text-[15px]">{label}</dt>
       <dd className={`text-3xl font-semibold tabular-nums ${value ? tone : "text-muted"}`}>{value}</dd>
     </div>
   );
@@ -134,7 +134,7 @@ function OpenIncident({ onClose }: { onClose: () => void }) {
       <form onSubmit={submit} className="grid gap-5">
         <label className="grid gap-2">
           What happened?
-          <input name="title" required maxLength={200} pattern=".*\S.*" autoFocus className={inputStyle} placeholder="Suspicious email opened at reception" />
+          <input name="title" required maxLength={200} pattern=".*\S.*" className={inputStyle} placeholder="Suspicious email opened at reception" />
         </label>
         <label className="grid gap-2">
           Details, if you have any

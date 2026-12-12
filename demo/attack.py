@@ -41,7 +41,7 @@ def main() -> None:
     log("auth.log", "sudo", f"    root : TTY=pts/1 ; PWD=/root ; USER=root ; COMMAND={command}")
     log("auth.log", "useradd[871]", f"new user: name={BACKDOOR_USER}, UID=1004, GID=1004, home=/home/{BACKDOOR_USER}")
     print(f"  created the user {BACKDOOR_USER}")
-    pause(0.3)
+    pause(2)  # after the seal, so every run seals the same files
 
     log("syslog", "crontab[884]", "(root) REPLACE (root)")
     print("  changed root's crontab, to come back later")

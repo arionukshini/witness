@@ -88,7 +88,8 @@ export function Dialog({ title, onClose, children, wide = false }: DialogProps) 
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
-    dialog.showModal();
+    dialog.showModal(); // puts the cursor on the close button
+    dialog.querySelector<HTMLElement>("input:not([type]), textarea")?.focus();
     return () => dialog.close();
   }, []);
   return (

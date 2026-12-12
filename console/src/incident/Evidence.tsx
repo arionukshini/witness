@@ -20,53 +20,44 @@ export function Evidence({ incident }: { incident: IncidentDetail }) {
       {incident.evidence.length === 0 ? (
         <p className="mt-2 text-muted">Nothing registered yet. Whoever holds custody can add files.</p>
       ) : (
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-left">
-            <thead className="text-[15px] text-muted">
-              <tr className="border-b border-line *:py-2 *:pr-4 *:font-normal">
-                <th>File</th>
-                <th>Collected</th>
-                <th>SHA-256</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {incident.evidence.map((item) => (
-                <tr key={item.evidenceId} className="border-b border-line align-top *:py-3 *:pr-4 last:border-0">
-                  <td>
-                    <p className="font-medium break-words">{item.name}</p>
-                    <p className="font-mono text-[13px] break-all text-muted">{item.source}</p>
-                  </td>
-                  <td className="whitespace-nowrap">
-                    <p className="tabular-nums">{clock(item.collectedAt)}</p>
-                    <OrgName org={item.collectedBy} className="text-[15px]" />
-                  </td>
-                  <td className="whitespace-nowrap">
-                    <p className="font-mono text-[15px]" title={item.sha256}>
-                      {shortHash(item.sha256)}
-                    </p>
-                    <p className="text-[15px] text-muted">{fileSize(item.size)}</p>
-                  </td>
-                  <td>
-                    <p className={`font-medium ${STATUS[item.status].look}`}>{STATUS[item.status].text}</p>
-                    {item.status === "source_modified" && (
-                      <button
-                        type="button"
-                        onClick={() => setCompared(item)}
-                        className="rounded underline underline-offset-4 hover:text-warn"
-                      >
-                        See what changed
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="mt-2">
+          {incident.evidence.map((item) => (
+            <Item key={item.evidenceId} item={item} onCompare={() => setCompared(item)} />
+          ))}
+        </ul>
       )}
       {compared && <Changes incidentId={incident.incidentId} item={compared} onClose={() => setCompared(null)} />}
     </section>
+  );
+}
+
+function Item({ item, onCompare }: { item: EvidenceItem; onCompare: () => void }) {
+  const status = STATUS[item.status];
+  return (
+    <li className="grid gap-1 border-b border-line py-3.5 last:border-0 last:pb-0">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-5">
+        <p className="flex flex-wrap items-baseline gap-x-3">
+          <span className="font-semibold wrap-anywhere">{item.name}</span>
+          <span className="font-mono text-[13px] wrap-anywhere text-muted">{item.source}</span>
+        </p>
+        <p className={`font-medium ${status.look}`}>{status.text}</p>
+      </div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-5">
+        <p className="flex flex-wrap items-baseline gap-x-4 text-[15px] text-muted">
+          <OrgName org={item.collectedBy} className="text-ink" />
+          <span className="tabular-nums">{clock(item.collectedAt)}</span>
+          <span>{fileSize(item.size)}</span>
+          <span className="font-mono text-sm" title={`SHA-256 ${item.sha256}`}>
+            {shortHash(item.sha256)}
+          </span>
+        </p>
+        {item.status === "source_modified" && (
+          <button type="button" onClick={onCompare} className="rounded underline underline-offset-4 hover:text-warn">
+            See what changed
+          </button>
+        )}
+      </div>
+    </li>
   );
 }
 
@@ -115,7 +106,7 @@ function Changes({ incidentId, item, onClose }: ChangesProps) {
 function describe({ removed, added }: EvidenceDiff): string {
   if (!added.length) return `${plural(removed.length, "line")} ${removed.length === 1 ? "was" : "were"} deleted.`;
   if (!removed.length) return `${plural(added.length, "line")} ${added.length === 1 ? "was" : "were"} inserted.`;
-  return `${plural(removed.length, "line")} removed, ${added.length} added.`;
+  return `${plural(removed.length, "line")} removed, ${plural(added.length, "line")} new since.`;
 }
 
 function Line({ removed = false, line }: { removed?: boolean; line: string }) {

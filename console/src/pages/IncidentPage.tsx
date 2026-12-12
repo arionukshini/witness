@@ -36,13 +36,16 @@ export function IncidentPage({ id }: { id: string }) {
   }
 
   function update(changed: IncidentDetail) {
-    markSeen(changed); // our own event needs no announcement
+    markSeen(changed); // our own event needs no announcement, but it should be in view
     replace(changed);
+    requestAnimationFrame(() =>
+      document.getElementById(`event-${changed.versions.length}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
+    );
   }
   return (
     <>
       <BackLink />
-      <header className="mb-7">
+      <header className="mb-6">
         <h1 className="text-[32px] leading-tight font-semibold tracking-tight text-balance">{incident.title}</h1>
         <dl className="mt-3 flex flex-wrap items-center gap-x-8 gap-y-2">
           <Fact label="Incident">
@@ -77,15 +80,15 @@ export function IncidentPage({ id }: { id: string }) {
             </div>
           )}
         </dl>
-        {incident.description && <p className="mt-3 max-w-4xl whitespace-pre-wrap text-muted">{incident.description}</p>}
+        {incident.description && <p className="mt-2 max-w-4xl whitespace-pre-wrap text-muted">{incident.description}</p>}
         <Actions incident={incident} onChange={update} />
       </header>
 
       <HandoverBanner incident={incident} onChange={update} />
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2 min-[106rem]:grid-cols-[minmax(0,1.42fr)_minmax(0,1fr)]">
         <Timeline incident={incident} />
-        <div className="grid gap-6">
+        <div className="grid grid-cols-1 gap-6 xl:sticky xl:top-6">
           {/* A new event makes the last answer old, so the check starts over */}
           <ChainCheck key={incident.versions.length} incidentId={id} />
           <Evidence incident={incident} />

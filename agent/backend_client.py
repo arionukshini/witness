@@ -63,7 +63,9 @@ class Backend:
                 raise Unreachable(detail) from exc
             raise Refused(exc.code, code, detail) from exc
         except (OSError, ValueError) as exc:
-            raise Unreachable(f"{self.url}: {getattr(exc, 'reason', exc)}") from exc
+            reason = getattr(exc, "reason", exc)
+            refused = isinstance(reason, ConnectionRefusedError)
+            raise Unreachable(f"nothing answers at {self.url}" if refused else f"{self.url}: {reason}") from exc
 
     def seal(self, meta: dict, files: dict[str, bytes]) -> dict:
         body, content_type = _multipart(

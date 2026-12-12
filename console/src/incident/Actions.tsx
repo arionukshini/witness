@@ -237,7 +237,6 @@ function AddNote({ incident, onChange, onClose }: FormProps) {
           onChange={(event) => setText(event.target.value)}
           rows={5}
           maxLength={2000}
-          autoFocus
           className={inputStyle}
         />
       </label>

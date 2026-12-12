@@ -4,58 +4,62 @@ Witness seals security evidence the moment an incident is detected and records e
 
 Team Mosaic, University of Prishtina. BlockJump Open Innovation Challenges 2026, Challenge 3: Cybersecurity.
 
-## Layout
+## What it does
 
-| Folder | What it is | Owner |
-|---|---|---|
-| `infra/` | Compellio Registry API and local chain | Arion |
-| `backend/` | FastAPI and SQLite: incidents, evidence store, signing, Registry client | Arion |
-| `console/` | React web app | Arjanita |
-| `agent/` | Python collector that seals logs on detection | Florentina |
-| `verify/` | Standalone zero-trust verifier (static page) | Florentina |
-| `demo/` | Demo server folder, attack scripts, runbook | Florentina |
-| `docs/` | [Shared contract](docs/CONTRACT.md) and Registry notes | all |
+1. An agent on the server sees an attack in the logs and copies them at once. Milliseconds later the copy is hashed and signed with Ed25519, and within seconds it is anchored on the blockchain through the Compellio Registry.
+2. Each incident is one TAR. Every later event is a new version of it: more evidence, a note, a hand-off, the close. Each version contains the checksum of the one before.
+3. A hand-off needs two signatures. The holder offers, and custody moves only when the receiver countersigns.
+4. If the attacker deletes log lines later, the console shows which ones. If an insider rewrites our own database, the check against the blockchain shows that too.
+5. Whoever receives the evidence package can verify it on a page that never contacts our servers. It reads the checksums from the blockchain itself.
 
 ## Run it
 
-You need Docker with Compose v2 and Python 3.11 or newer. Run everything from the repository root.
+You need Docker with Compose v2, Python 3.11 or newer, and Node 20.19 or newer. Run everything from the repository root. On Linux use `python3` in place of `py -3`.
 
-1. Start the Compellio Registry and a local chain:
+```
+py -3 start.py
+```
 
-   ```
-   docker compose -f infra/docker-compose.yml up -d
-   ```
+This starts the Registry, a local chain, the backend, the console and the verifier. The first time takes a few minutes, because it downloads the images and packages. When it says "Witness is running", open the console at http://localhost:5173.
 
-2. Start the backend and leave it running.
+Then break into the demo server. In a second terminal, start the agent:
 
-   Windows:
+```
+py -3 agent/witness_agent.py
+```
 
-   ```
-   py -3 -m venv backend/.venv
-   backend\.venv\Scripts\python -m pip install -r backend/requirements.txt
-   cd backend
-   .venv\Scripts\python -m uvicorn app.main:app --host localhost --port 8000
-   ```
+In a third:
 
-   Linux:
+| Command | What to look at |
+|---|---|
+| `py -3 demo/attack.py` | The incident appears in the console by itself, with three sealed versions |
+| `py -3 demo/cleanup.py` | The attacker deletes log lines. In the incident, "See what changed" shows them |
+| | Hand the incident over to Sentinel Forensics, switch "Acting as" to Sentinel, and accept. Download the evidence package and drop it on http://localhost:5174: **VERIFIED** |
+| `py -3 demo/insider_tamper.py` | An insider rewrites our database. "Check against the blockchain" turns red. Download the package again and verify it: **NOT VERIFIED** |
+| `py -3 demo/reset.py` | Back to the start |
 
-   ```
-   python3 -m venv backend/.venv
-   backend/.venv/bin/python -m pip install -r backend/requirements.txt
-   cd backend
-   .venv/bin/python -m uvicorn app.main:app --host localhost --port 8000
-   ```
+The 2-minute video follows [demo/RUNBOOK.md](demo/RUNBOOK.md).
 
-   The first start registers our TAR profiles and organisations. This takes about 30 seconds.
+Without clicking, the same story as a script that stops at the first thing that does not behave:
 
-3. In a second terminal, play the whole story against it: seal, attacker clean-up, hand-off, and an insider who edits the database.
+```
+backend\.venv\Scripts\python backend/scripts/e2e.py
+```
 
-   ```
-   backend\.venv\Scripts\python backend/scripts/e2e.py
-   ```
+On Linux it is `backend/.venv/bin/python`. To start the parts one by one, or without Docker, see their READMEs.
 
-   On Linux use `backend/.venv/bin/python`. The script stops at the first thing that does not behave.
+## Layout
 
-4. Console, agent and verifier: to be added.
+| Folder | What it is |
+|---|---|
+| [`infra/`](infra/README.md) | Compellio Registry API and local chain |
+| [`backend/`](backend/README.md) | FastAPI and SQLite: incidents, evidence store, signing, Registry client |
+| [`console/`](console/README.md) | React web app |
+| [`agent/`](agent/README.md) | Python collector that seals logs on detection |
+| [`verify/`](verify/README.md) | Independent verifier, a static page |
+| [`demo/`](demo/README.md) | Demo server, attack scripts, runbook |
+| [`docs/`](docs/CONTRACT.md) | The contract between the parts, and [how we use the Registry](docs/compellio-notes.md) |
 
-More detail, and a way to run without Docker: [infra/README.md](infra/README.md) and [backend/README.md](backend/README.md). How we use the Registry: [docs/compellio-notes.md](docs/compellio-notes.md).
+## Limits
+
+This is a prototype. "Acting as" stands in for a login, and the backend holds the signing keys of all three organisations, which in real use each keep their own. The chain is a local one. [verify/README.md](verify/README.md) says what the verifier cannot know.

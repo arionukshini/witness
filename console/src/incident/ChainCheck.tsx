@@ -14,7 +14,7 @@ export function ChainCheck({ incidentId }: { incidentId: string }) {
     <section aria-label="Blockchain check" className="rounded-2xl border border-line bg-panel p-6 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex-1 basis-72">
-          <h2 className="text-xl font-semibold tracking-tight">Is our database still true?</h2>
+          <h2 className="text-xl font-semibold tracking-tight">Blockchain check</h2>
           <p className="mt-1 text-muted">Hashes every record again and compares it with the Registry and the blockchain.</p>
         </div>
         <Button
@@ -91,8 +91,10 @@ function Comparison({ report }: { report: OnchainReport }) {
     <div className="mt-4 overflow-x-auto">
       <table className="w-full text-left">
         <thead className="text-[15px] text-muted">
-          <tr className="border-b border-line *:py-2 *:pr-4 *:font-normal">
-            <th>Version</th>
+          <tr className="border-b border-line *:py-2 *:pr-3 *:font-normal">
+            <th>
+              <span className="sr-only">Version</span>
+            </th>
             <th>Our database</th>
             <th>Registry</th>
             <th>Blockchain</th>
@@ -103,15 +105,15 @@ function Comparison({ report }: { report: OnchainReport }) {
         </thead>
         <tbody>
           {report.rows.map((row) => (
-            <tr key={row.version} className={`border-b border-line *:py-2.5 *:pr-4 last:border-0 ${row.match ? "" : "bg-fail/10"}`}>
+            <tr key={row.version} className={`border-b border-line *:py-2.5 *:pr-3 last:border-0 ${row.match ? "" : "bg-fail/10"}`}>
               <td className="pl-1">v{row.version}</td>
-              <td className={`font-mono text-[15px] whitespace-nowrap ${row.match ? "" : "font-semibold text-fail"}`}>
+              <td className={`font-mono text-[13px] whitespace-nowrap min-[106rem]:text-sm ${row.match ? "" : "font-semibold text-fail"}`}>
                 {shortHash(row.dbChecksum)}
               </td>
-              <td className="font-mono text-[15px] whitespace-nowrap">
+              <td className="font-mono text-[13px] whitespace-nowrap min-[106rem]:text-sm">
                 {row.registryChecksum ? shortHash(row.registryChecksum) : "nothing"}
               </td>
-              <td className="font-mono text-[15px] whitespace-nowrap">
+              <td className="font-mono text-[13px] whitespace-nowrap min-[106rem]:text-sm">
                 {row.chainChecksum ? shortHash(row.chainChecksum) : "nothing yet"}
               </td>
               <td>
