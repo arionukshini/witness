@@ -40,7 +40,7 @@ Each person works only inside their own folders. Touching another person's folde
 | Service | Default | Env var |
 |---|---|---|
 | Compellio Registry API | `http://127.0.0.1:6060`, Swagger at `/swagger` (use `127.0.0.1`: `localhost` can hang with Docker on Windows) | `REGISTRY_URL` |
-| Compellio BCBCTI, the threat exchange (TAXII 2.1) | `http://127.0.0.1:8080/api` | `EXCHANGE_URL` (backend) |
+| Compellio BCBCTI, the threat exchange (TAXII 2.1) | `http://127.0.0.1:8080` (the API is under `/api`) | `EXCHANGE_URL` (backend) |
 | Local chain RPC (Anvil) | `http://127.0.0.1:8545` | `CHAIN_RPC` |
 | Witness backend | `http://localhost:8000` | `VITE_API_URL` (console), `WITNESS_API` (agent) |
 | Console | `http://localhost:5173` | |
@@ -457,6 +457,8 @@ root = SHA-256(all leaves as raw bytes, in order)
 ```
 
 A copy shows `salt` and `text` of a visible line, but only the `leaf` of a hidden one. The receiver computes the root again and compares it with the blockchain. The test vector is `docs/redaction-test-vector.json`.
+
+A verifier must refuse a line that does not have exactly one of the two forms, with exact lengths: `salt` (32 hex digits) and `text`, or `leaf` (64 hex digits). Otherwise a forger has two ways in. With `leaf` next to `text`, the genuine leaf would cover up a changed text. With a longer `salt`, the start of a line could be moved into the salt and would vanish without a trace.
 
 The copy must not contain the hash of the whole file, so it contains no custody records. With that hash and all other lines, somebody could try names until one fits.
 
