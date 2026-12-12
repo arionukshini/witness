@@ -394,5 +394,5 @@ def test_an_agent_can_work_for_another_organisation(api):
 
 
 def test_the_first_checkpoint_has_nothing_to_differ_from(api):
-    checkpoint(api, CLEAN, intact=False)
-    assert host(api)["changes"] == []
+    checkpoint(api, intact=False)
+    assert api.get("/api/hosts").json()[0]["changes"] == []
