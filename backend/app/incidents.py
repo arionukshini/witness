@@ -60,6 +60,10 @@ def onchain_verdict(rows: list[dict], chain_total: int, db_total: int) -> str:
     return "chain_has_newer_versions" if chain_total > db_total else "consistent"
 
 
+def duration(ms: int) -> str:
+    return f"{ms} ms" if ms < 1000 else f"{ms / 1000:.1f} s"
+
+
 def record_checksum(record_json: str) -> str:
     """Recompute a checksum from stored text, even if someone broke the JSON."""
     try:
@@ -377,7 +381,7 @@ class Incidents:
                 incident_id,
                 org,
                 "SEALED",
-                f"Auto-sealed {delay_ms / 1000:.1f} s after detection: {title}",
+                f"Auto-sealed {duration(delay_ms)} after detection: {title}",
                 by=f"agent@{hostname}",
                 trigger={"rule": rule, "line": line},
             )

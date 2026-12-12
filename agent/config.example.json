@@ -1,0 +1,9 @@
+{
+  "api": "http://localhost:8000",
+  "token": "change-me",
+  "hostname": "srv01",
+  "watchDir": "../demo/server/var/log",
+  "sourceDir": "/var/log",
+  "files": ["auth.log", "syslog"],
+  "pollSeconds": 0.5
+}

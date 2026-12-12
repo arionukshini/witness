@@ -7,6 +7,12 @@
 infra/.local/
 *.pem
 
+# Written by the agent and the demo scripts
+agent/config.json
+agent/state.*
+agent/outbox*/
+demo/server/
+
 # Python
 __pycache__/
 *.py[cod]
