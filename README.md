@@ -18,4 +18,8 @@ Team Mosaic, University of Prishtina. BlockJump Open Innovation Challenges 2026,
 
 ## How to run
 
-To be completed. The Registry and the chain come first: see [infra/README.md](infra/README.md).
+1. Registry and chain: [infra/README.md](infra/README.md)
+2. Backend: [backend/README.md](backend/README.md)
+3. Console, agent and verifier: to be added
+
+To check steps 1 and 2 together, run `backend/scripts/e2e.py` with the Python in `backend/.venv`. It plays the whole demo story and stops at the first thing that does not behave.

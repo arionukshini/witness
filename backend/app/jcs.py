@@ -48,3 +48,8 @@ def sha256_hex(data: bytes) -> str:
 def checksum(value: Any) -> str:
     """The checksum the Registry and the chain hold for this TAR data."""
     return "0x" + sha256_hex(canonicalize(value))
+
+
+def same_checksum(a: str | None, b: str | None) -> bool:
+    """The Registry answers in uppercase hex, the chain in lowercase."""
+    return a is not None and b is not None and a.lower() == b.lower()
