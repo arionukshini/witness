@@ -1,11 +1,14 @@
 """What the demo scripts share: where the fake server lives and who attacks it."""
 
 import os
+import time
 from datetime import datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-LOG_DIR = REPO / "demo" / "server" / "var" / "log"
+SERVER_DIR = REPO / "demo" / "server"
+LOG_DIR = SERVER_DIR / "var" / "log"
+SSHD_CONFIG = SERVER_DIR / "etc" / "ssh" / "sshd_config"
 DATA_DIR = Path(os.environ.get("WITNESS_DATA_DIR") or REPO / "backend" / "data")
 
 HOST = "srv01"
@@ -24,6 +27,21 @@ def write_log(name: str, lines: list[str]) -> Path:
     path = LOG_DIR / name
     path.write_bytes("".join(line + "\n" for line in lines).encode("utf-8"))
     return path
+
+
+def write_bytes(path: Path, content: bytes) -> None:
+    """Replace a file in one step, so the agent never reads half of it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".partial")
+    partial.write_bytes(content)
+    for attempt in range(20):
+        try:
+            partial.replace(path)
+            return
+        except PermissionError:  # Windows: somebody is reading it at this very moment
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
 
 
 def append_log(name: str, line: str) -> None:

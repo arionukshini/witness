@@ -9,7 +9,7 @@ Usage: python demo/make_baseline.py
 import random
 from datetime import datetime, timedelta
 
-from common import REPO, syslog_line, write_log
+from common import REPO, SSHD_CONFIG, syslog_line, write_bytes, write_log
 
 HOURS = 8
 ADMINS = {"deploy": "10.0.0.14", "backup": "10.0.0.21", "mira": "10.0.0.32"}
@@ -24,6 +24,21 @@ SERVICES = ["Daily apt download activities", "Rotate log files", "Cleanup of Tem
 KERNEL = [
     "[UFW BLOCK] IN=eth0 OUT= SRC=10.0.0.77 DST=10.0.0.5 PROTO=TCP DPT=23",
     "EXT4-fs (sda1): re-mounted. Opts: errors=remount-ro",
+]
+
+# What the SSH server of srv01 is supposed to allow. The agent watches this file as a whole
+SSHD_SETTINGS = [
+    "# Managed by NorthPeak IT. Changes go through a ticket.",
+    "Include /etc/ssh/sshd_config.d/*.conf",
+    "Port 22",
+    "PermitRootLogin no",
+    "PasswordAuthentication yes",
+    "KbdInteractiveAuthentication no",
+    "UsePAM yes",
+    "X11Forwarding no",
+    "PrintMotd no",
+    "AcceptEnv LANG LC_*",
+    "Subsystem sftp /usr/lib/openssh/sftp-server",
 ]
 
 Event = tuple[datetime, str, str]
@@ -87,6 +102,8 @@ def main() -> None:
         ordered = sorted(events(random.Random(seed), start), key=lambda event: event[0])
         path = write_log(name, [syslog_line(*event) for event in ordered])
         print(f"  {path.relative_to(REPO).as_posix()}  {len(ordered)} lines")
+    write_bytes(SSHD_CONFIG, "".join(line + "\n" for line in SSHD_SETTINGS).encode())
+    print(f"  {SSHD_CONFIG.relative_to(REPO).as_posix()}  PermitRootLogin no")
     print("srv01 looks like a normal working day.")
 
 

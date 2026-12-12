@@ -9,7 +9,7 @@ import argparse
 import time
 from datetime import datetime
 
-from common import ATTACKER_IP, BACKDOOR_USER, append_log, require_logs, syslog_line
+from common import ATTACKER_IP, BACKDOOR_USER, SSHD_CONFIG, append_log, require_logs, syslog_line, write_bytes
 
 
 def main() -> None:
@@ -45,6 +45,12 @@ def main() -> None:
 
     log("syslog", "crontab[884]", "(root) REPLACE (root)")
     print("  changed root's crontab, to come back later")
+    pause(1)
+
+    if SSHD_CONFIG.is_file():
+        settings = SSHD_CONFIG.read_bytes().replace(b"PermitRootLogin no", b"PermitRootLogin yes")
+        write_bytes(SSHD_CONFIG, settings)
+        print("  allowed root logins in the SSH configuration, to keep the door open")
     print("The attacker is in. Run demo/cleanup.py to let them hide it.")
 
 
