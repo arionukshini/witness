@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Nothing is loaded from anywhere else. The only connection allowed out is to the blockchain node. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src http: https:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Witness Verify</title>
+    <link rel="icon" href="eye.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="lib/jszip.min.js" defer></script>
+    <script src="app.js" type="module"></script>
+  </head>
+  <body>
+    <header>
+      <img src="eye.svg" alt="" width="34" height="34" />
+      <p class="wordmark">witness.<span>verify</span></p>
+    </header>
+
+    <main>
+      <form class="node" id="node-form">
+        <label for="rpc">This page only talks to</label>
+        <input id="rpc" type="url" value="http://127.0.0.1:8545" spellcheck="false" autocomplete="off" required />
+        <p id="calls">a blockchain node, never a Witness server</p>
+        <button class="quiet" id="again" type="submit" hidden>Verify</button>
+      </form>
+      <p class="notice" id="node-notice" role="status" hidden></p>
+
+      <section class="drop" id="drop">
+        <h1>Is this evidence what they say it is?</h1>
+        <p>
+          Drop an evidence package here. Your browser hashes every file and record itself and compares the results with
+          the blockchain.
+        </p>
+        <label class="button" for="file">Choose a package</label>
+        <input id="file" type="file" accept=".zip,application/zip" />
+        <p class="hint">WITNESS-….zip stays on this computer. Nothing is uploaded.</p>
+      </section>
+
+      <p class="error" id="error" role="alert" hidden></p>
+
+      <section id="result" aria-live="polite" hidden>
+        <div class="verdict" id="verdict">
+          <div>
+            <h2 id="verdict-word"></h2>
+            <p id="verdict-reason"></p>
+          </div>
+          <label class="button quiet" for="file">Check another package</label>
+        </div>
+        <div class="columns">
+          <div id="checks"></div>
+          <aside>
+            <h3>Who held it, and when</h3>
+            <ol id="timeline"></ol>
+            <h3>This package</h3>
+            <dl id="facts"></dl>
+          </aside>
+        </div>
+      </section>
+    </main>
+    <noscript>This page checks evidence with JavaScript in your browser. Please turn it on.</noscript>
+  </body>
+</html>

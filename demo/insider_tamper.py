@@ -27,7 +27,7 @@ def canonical(record: dict) -> bytes:
 
 
 def short(digest: str) -> str:
-    return f"{digest[:8]}…{digest[-8:]}"
+    return f"{digest[:8]}...{digest[-8:]}"
 
 
 def tamper(conn: sqlite3.Connection, incident_id: str | None, file_name: str) -> None:
@@ -64,7 +64,7 @@ def tamper(conn: sqlite3.Connection, incident_id: str | None, file_name: str) ->
             if entry["evidenceId"] == copy["evidence_id"]:
                 entry.update(sha256=digest, size=len(after))
         changed += 1
-        print(f"  {copy['evidence_id']} {file_name}: {before.count(ATTACKER_IP.encode())} × {ATTACKER_IP} -> {CLIENT_IP}")
+        print(f"  {copy['evidence_id']} {file_name}: {before.count(ATTACKER_IP.encode())} lines now blame {CLIENT_IP}, not {ATTACKER_IP}")
         print(f"    hash in the database: {short(copy['sha256'])} -> {short(digest)}")
     if not changed:
         raise SystemExit(f"No copy of {file_name} in {incident_id} mentions {ATTACKER_IP}. Nothing was changed.")
