@@ -1,0 +1,65 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+@theme {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, Consolas, monospace;
+
+  --color-page: #0e0f11;
+  --color-panel: #1a1b1e;
+  --color-line: #2a2c30;
+  --color-ink: #e8e8e8;
+  --color-muted: #9a9ca1;
+
+  /* What the evidence says. Used for nothing else. */
+  --color-ok: #b5f05a;
+  --color-warn: #f5b94a;
+  --color-fail: #f87171;
+
+  /* Who is speaking */
+  --color-northpeak: #7db7ff;
+  --color-lumen: #d9a2f5;
+  --color-sentinel: #5fd8cf;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-page text-ink text-base antialiased;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ok);
+    outline-offset: 2px;
+  }
+  code,
+  pre,
+  .font-mono {
+    font-variant-ligatures: none;
+  }
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.65);
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.arrive {
+  animation: arrive 0.25s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .arrive {
+    animation: none;
+  }
+}
