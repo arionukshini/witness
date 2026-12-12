@@ -1,4 +1,4 @@
-# Compellio Registry notes
+# Compellio Registry and BCBCTI notes
 
 Facts we observed on a running Registry, not assumptions. Where a reason is given, it comes from the Registry's source code.
 
@@ -6,7 +6,7 @@ Facts we observed on a running Registry, not assumptions. Where a reason is give
 
 v0.0.8 or later is required: the organisers announced that it fixes a bug in updating TARs.
 
-To reproduce the main result: `python backend/scripts/smoke.py`.
+To reproduce the main result: `python backend/scripts/smoke.py`. For BCBCTI: `python backend/scripts/e2e_features.py`.
 
 ## The three things that matter most
 
@@ -73,6 +73,28 @@ Read-only `eth_call` on the contract address from the TAR id.
 - Creating a TAR stores version 1 in the same transaction.
 - Anvil answers browser requests from other origins (`access-control-allow-origin: *`), so the verifier page can call it directly.
 
+## Selective disclosure
+
+Swagger lists `POST /api/v1/TAR/sd/{tarID}` and `POST /api/v1/TAR/receipt/sd/{receiptID}`, and responses have a field `_sdHashes`. In v0.0.9 both calls answer `404`, and `_sdHashes` was always `null`. So our redacted copies (contract section 14) are our own construction: line hashes with salts, and their root in an ordinary TAR.
+
+## BCBCTI
+
+Version 1.0.0-rc.3, from `ghcr.io/compellio/bcbcti`, with our own Registry and chain. It worked as documented apart from these points, which a verifier has to know:
+
+| Documentation | What we saw |
+|---|---|
+| Submitted objects appear once the Registry has confirmed them | By default it only looks every **30 minutes**. `BCBCTI__Ingestion__ReconciliationFrequency` set to `00:00:02` makes it quick |
+| The artifact names its SHA-256 in hex | It is **base64**: the same 32 bytes, written differently. We accept both |
+| The TAR checksum can be reproduced from the canonical JSON of the payload | The payload is sent as `System.Text.Json` writes it, for example with `\u002B` for `+`, and the Registry hashes those bytes. The canonical form has another hash. Use the exact bytes from `GET /TAR/version/raw/{id}:{n}` |
+| `"@context"` names the StixBundle profile TAR, `"@type": "StixBundle"` | `"@context": "urn:tar:..."`, literally with three dots, and `"@type": "stixBundle"` |
+
+- The hash of the STIX object itself is over its canonical JSON (RFC 8785), as documented.
+- It registers objects one after the other: about 4.3 s each for a new object, plus up to 2 s until it is listed.
+- A known object sent again is answered with the failure `duplicate object`. The same id with a newer `modified` becomes version 2 of the same TAR.
+- The manifest and object lists are in no fixed order, so `added_after` together with a small `limit` can skip objects. We allow 1000 per page.
+- It has no login, as its documentation says. Anybody who can reach the port can add objects, so a TAR proves that an object is unchanged, not who wrote it. This is why we sign every warning.
+- It writes to the same Registry as we do, and parallel writes fail. The backend therefore waits while BCBCTI registers.
+
 ## Timings
 
 | Call | Time on the local chain |
@@ -91,6 +113,7 @@ With the ports published on all interfaces, connections over IPv6 were accepted 
 
 - [Challenge page with the Getting Started guide, brief and report template](https://kutia.net/block-jump-kosovo/open-innovation-challenges/)
 - [DCAP.Web](https://github.com/compellio/DCAP.Web)
+- [BCBCTI](https://github.com/compellio/bcbcti)
 
 ## Errors
 

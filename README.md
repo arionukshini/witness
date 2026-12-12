@@ -12,6 +12,12 @@ Team Mosaic, University of Prishtina. BlockJump Open Innovation Challenges 2026,
 4. If the attacker deletes log lines later, the console shows which ones. If an insider rewrites our own database, the check against the blockchain shows that too.
 5. Whoever receives the evidence package can verify it on a page that never contacts our servers. It reads the checksums from the blockchain itself.
 
+The backend goes further on both sides of an incident:
+
+- **Before:** every server has a recorder. Signed checkpoints of its logs are anchored every few seconds, so deleting lines before anybody noticed the attack is provable too. If an attacker kills the agent, the silence itself goes on record.
+- **During:** an attacked organisation warns the others through [Compellio's BCBCTI](https://github.com/compellio/bcbcti) (STIX and TAXII 2.1). Each warning is a TAR and carries a signature, so a planted false warning is refused.
+- **After:** evidence can be shared with private lines hidden, and the receiver can still prove that every visible line is original. Reports to the authorities are recorded with their NIS2 deadlines.
+
 ## Run it
 
 You need Docker with Compose v2, Python 3.11 or newer, and Node 20.19 or newer. Run everything from the repository root. On Linux use `python3` in place of `py -3`.
@@ -20,7 +26,7 @@ You need Docker with Compose v2, Python 3.11 or newer, and Node 20.19 or newer. 
 py -3 start.py
 ```
 
-This starts the Registry, a local chain, the backend, the console and the verifier. The first time takes a few minutes, because it downloads the images and packages. When it says "Witness is running", open the console at http://localhost:5173.
+This starts the Registry, BCBCTI, a local chain, the backend, the console and the verifier. The first time takes a few minutes, because it downloads the images and packages. When it says "Witness is running", open the console at http://localhost:5173.
 
 Then break into the demo server. In a second terminal, start the agent:
 
@@ -46,14 +52,20 @@ Without clicking, the same story as a script that stops at the first thing that 
 backend\.venv\Scripts\python backend/scripts/e2e.py
 ```
 
+And the recorder, the warnings, the redacted copies and the reports:
+
+```
+backend\.venv\Scripts\python backend/scripts/e2e_features.py
+```
+
 On Linux it is `backend/.venv/bin/python`. To start the parts one by one, or without Docker, see their READMEs.
 
 ## Layout
 
 | Folder | What it is |
 |---|---|
-| [`infra/`](infra/README.md) | Compellio Registry API and local chain |
-| [`backend/`](backend/README.md) | FastAPI and SQLite: incidents, evidence store, signing, Registry client |
+| [`infra/`](infra/README.md) | Compellio Registry API, BCBCTI and local chain |
+| [`backend/`](backend/README.md) | FastAPI and SQLite: incidents, recorder, threat exchange, redaction, reports |
 | [`console/`](console/README.md) | React web app |
 | [`agent/`](agent/README.md) | Python collector that seals logs on detection |
 | [`verify/`](verify/README.md) | Independent verifier, a static page |

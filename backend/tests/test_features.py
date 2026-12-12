@@ -385,3 +385,9 @@ def test_a_late_report_says_so(api, incident, settings, monkeypatch):
     fields = {"summary": "x", "unlawful": "yes", "crossBorder": "no"}
     post(api, f"{incident}/reports", actingOrg="lumen", stage="early_warning", recipient="Agency", fields=fields)
     assert api.get(f"{incident}/reports").json()["stages"][0]["state"] == "filed_late"
+
+
+def test_an_agent_can_work_for_another_organisation(api):
+    detail = api.get(seal(api, orgId="lumen", hostname="clinic01")).json()
+    assert detail["holder"] == "lumen"
+    assert detail["versions"][0]["record"]["signature"]["orgId"] == "lumen"

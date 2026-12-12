@@ -9,9 +9,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from app import crypto
 from app.compare import onchain_verdict
 from app.incidents import evidence_status, safe_file_name
+from app.indicators import parse_pattern, stix_pattern
 from app.jcs import canonicalize, checksum, same_checksum, sha256_hex
+from app.redaction import leaf_of, split_lines
 
 VECTOR = Path(__file__).resolve().parents[2] / "docs" / "jcs-test-vector.json"
+REDACTION_VECTOR = VECTOR.with_name("redaction-test-vector.json")
 
 
 def test_shared_jcs_vector():
@@ -94,3 +97,25 @@ def test_onchain_verdict(rows, chain_total, verdict):
 )
 def test_file_names_cannot_leave_their_folder(name, safe):
     assert safe_file_name(name) == safe
+
+
+def test_shared_redaction_vector():
+    vector = json.loads(REDACTION_VECTOR.read_text(encoding="utf-8"))
+    leaves = [
+        bytes.fromhex(line["leaf"]) if "leaf" in line
+        else leaf_of(bytes.fromhex(line["salt"]), line["text"].encode("utf-8"))
+        for line in vector["lines"]
+    ]
+    assert len(leaves) == vector["count"] and sha256_hex(b"".join(leaves)) == vector["root"]
+
+
+def test_lines_join_to_the_exact_file():
+    for content in (b"a\nb\n", b"a", b"a\r\nb", "ë\n\n".encode()):
+        assert b"\n".join(split_lines(content)) == content
+    assert split_lines(b"") is None and split_lines(b"\xff\xfe") is None and split_lines(b"a\0b") is None
+
+
+def test_patterns_survive_the_round_trip():
+    for kind, value in (("ip", "185.220.101.7"), ("user", "o'neil\\x"), ("url", "http://example.com/a'b")):
+        assert parse_pattern(stix_pattern(kind, value)) == (kind, value)
+    assert parse_pattern("[ipv4-addr:value = '1.1.1.1'] AND [url:value = 'x']") is None

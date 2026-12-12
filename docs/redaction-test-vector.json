@@ -1,0 +1,22 @@
+{
+  "about": "Section 14 of docs/CONTRACT.md. The root of `lines` must be `root`. Line 1 is hidden.",
+  "count": 4,
+  "root": "372f9aa5ca674c50579e849897e4f984a090a4476b78ad6da5f79439a2a408b4",
+  "lines": [
+    {
+      "leaf": "b46184d88798d42781c0debaffb0d926b3f38003d0182249b5443cc318e05566"
+    },
+    {
+      "salt": "7761b1cc25227dfca0bd6d972acc52ab",
+      "text": "Dec 13 09:14:05 srv01 sshd[812]: Accepted password for root"
+    },
+    {
+      "salt": "80ddc33417b469e126d6fdd676dad740",
+      "text": "Prishtinë \"x\" \\ \t tab"
+    },
+    {
+      "salt": "1660ab3daf39adaef26ff12827cb2434",
+      "text": ""
+    }
+  ]
+}

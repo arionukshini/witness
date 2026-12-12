@@ -1,6 +1,6 @@
 # backend
 
-FastAPI and SQLite: incidents, evidence store, signing, Registry client.
+FastAPI and SQLite: incidents, evidence store, signing, Registry client, log recorder, threat exchange, redacted copies and incident reports.
 
 Owner: Arion. Please ask before changing anything here. Shapes and ports are in [docs/CONTRACT.md](../docs/CONTRACT.md).
 
@@ -32,7 +32,7 @@ cd backend
 - Settings come from `.env` in the repository root, see `.env.example`. Without one, the defaults work and the agent token is `change-me`.
 - Interactive API docs: http://localhost:8000/docs
 
-The first start registers three TAR profiles and the three organisations, which takes about 30 seconds. Until then, write calls answer `503 registry_not_ready`.
+The first start registers five TAR profiles and the three organisations, which takes about 35 seconds. Until then, write calls answer `503 registry_not_ready`.
 
 ## Scripts
 
@@ -42,8 +42,22 @@ Run them from the repository root with the Python in `backend/.venv`.
 |---|---|
 | `backend/scripts/smoke.py` | Compares our checksums with the Registry's and the chain's |
 | `backend/scripts/e2e.py` | Plays the whole demo story against the running backend, insider included |
+| `backend/scripts/e2e_features.py` | The recorder, the threat exchange, redaction and reports, with a planted false warning and a killed agent. Also the best example code for all of it |
 | `backend/scripts/reset_demo.py` | Removes all incidents, keeps keys and organisations. Works while the backend runs |
 | `-m pytest backend -c backend/pytest.ini` | Unit and API tests. They need no Registry or chain |
+
+## Files
+
+| `app/` | |
+|---|---|
+| `main.py` | The REST API |
+| `incidents.py` | Custody rules, evidence, packages |
+| `recorder.py`, `checkpoints.py` | Checkpoints of every server, gaps, and the dead man's switch |
+| `exchange.py`, `taxii.py`, `indicators.py` | Warnings through BCBCTI: find, sign, publish, check |
+| `redaction.py`, `copies.py` | Line seals and redacted copies |
+| `reports.py` | Deadlines, drafts and filed reports |
+| `anchoring.py`, `books.py`, `registry.py`, `chain.py`, `compare.py` | From our database to the Registry and the chain, and back to check |
+| `crypto.py`, `jcs.py`, `orgs.py`, `profiles.py` | Signatures, canonical JSON, organisations, TAR profiles |
 
 ## Details the contract leaves open
 
@@ -64,15 +78,19 @@ For the insider script:
 - Evidence ids restart at `EV-0001` in every incident, so always filter on `incident_id` too. The primary key is `(incident_id, evidence_id)`.
 - `evidence.stored_path` is relative to `backend/data`.
 
-Error codes: `invalid_request`, `no_files`, `file_too_large`, `bad_agent_token`, `incident_not_found`, `evidence_not_found`, `package_not_found`, `no_drift`, `same_org`, `not_holder`, `not_recipient`, `handover_pending`, `no_pending_handover`, `incident_closed`, `not_anchored`, `package_altered`, `db_tampered`, `wrong_chain`, `registry_not_ready`, `registry_unreachable`, `chain_unreachable`.
+For redaction: evidence that was sealed before this version has no line seal, so it answers `409 not_redactable`.
+
+Error codes: `invalid_request`, `no_files`, `file_too_large`, `bad_agent_token`, `incident_not_found`, `evidence_not_found`, `package_not_found`, `no_drift`, `same_org`, `not_holder`, `not_recipient`, `handover_pending`, `no_pending_handover`, `incident_closed`, `not_anchored`, `package_altered`, `db_tampered`, `wrong_chain`, `registry_not_ready`, `registry_unreachable`, `chain_unreachable`, `host_not_found`, `unknown_indicator`, `already_shared`, `exchange_unreachable`, `threat_not_found`, `not_redactable`, `copy_altered`, `already_filed`, `report_not_found`.
 
 ## TAR profiles
 
-In the Compellio model a record points to a profile TAR that says what its fields mean. `app/profiles.py` registers three, and every record names its own in `@context`:
+In the Compellio model a record points to a profile TAR that says what its fields mean. `app/profiles.py` registers five, and every record names its own in `@context`:
 
 ```
 root asset schema (from the DCAP.Web README)
 ├── WitnessCustodyRecord   <- every version of an incident
+├── WitnessCheckpoint      <- every checkpoint of a server
+├── WitnessLineSeal        <- the lines of the evidence, for redacted copies
 └── WitnessOrganization    <- every organisation
 ```
 

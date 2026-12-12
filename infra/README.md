@@ -1,6 +1,6 @@
 # infra
 
-Compellio Registry API and a local Anvil chain, in Docker.
+Compellio Registry API, Compellio BCBCTI and a local Anvil chain, in Docker.
 
 Owner: Arion. Please ask before changing anything here.
 
@@ -8,6 +8,7 @@ Owner: Arion. Please ask before changing anything here.
 |---|---|
 | Registry API | http://127.0.0.1:6060 |
 | Swagger | http://127.0.0.1:6060/swagger |
+| BCBCTI, the threat exchange (TAXII 2.1) | http://127.0.0.1:8080/api |
 | Chain JSON-RPC | http://127.0.0.1:8545 (chain id 31337) |
 
 Use `127.0.0.1`, not `localhost`. On Windows, `localhost` is tried over IPv6 first, which Docker does not serve here.
@@ -44,9 +45,11 @@ Logs:
 docker compose -f infra/docker-compose.yml logs -f registry-api
 ```
 
-The Registry's files and the chain state belong together. Always reset both, never just one, or the Registry will list TARs that the chain has never heard of. After a reset, run `backend/scripts/reset_demo.py` too. The backend registers its organisations again by itself.
+The Registry's files, BCBCTI's files and the chain state belong together. Always reset all of them, never just one, or the Registry will list TARs that the chain has never heard of. After a reset, run `backend/scripts/reset_demo.py` too. The backend registers its organisations again by itself.
 
 ## Without Docker
+
+Without Docker there is no BCBCTI, so sharing warnings does not work. Everything else does.
 
 `run_local.py` starts the same Registry version, built from Compellio's source, and the same kind of chain on the same ports. It needs git, npm and the .NET SDK (8 or newer, with the ASP.NET Core 8 runtime). The first run takes a few minutes. Stop it with Ctrl+C.
 
