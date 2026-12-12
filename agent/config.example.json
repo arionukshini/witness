@@ -1,9 +1,14 @@
 {
   "api": "http://localhost:8000",
   "token": "change-me",
+  "orgId": "northpeak",
   "hostname": "srv01",
   "watchDir": "../demo/server/var/log",
   "sourceDir": "/var/log",
   "files": ["auth.log", "syslog"],
-  "pollSeconds": 0.5
+  "fixedFiles": [
+    { "path": "../demo/server/etc/ssh/sshd_config", "source": "/etc/ssh/sshd_config" }
+  ],
+  "pollSeconds": 0.5,
+  "checkpointSeconds": 3
 }

@@ -24,13 +24,19 @@ def backend_python() -> str:
 
 
 def main() -> int:
-    # Incidents first: a running agent then notices that its incident is gone
+    # The new logs first. The other way round, a checkpoint of the old logs could land
+    # in the empty database, and the next take would start with a rewritten log
+    make_baseline.main()
     result = subprocess.run([backend_python(), str(REPO / "backend" / "scripts" / "reset_demo.py")])
     if result.returncode:
         return result.returncode
-    (REPO / "agent" / "state.json").unlink(missing_ok=True)
-    shutil.rmtree(REPO / "agent" / "outbox", ignore_errors=True)
-    make_baseline.main()
+    # What the agents remember. The .pid files stay: they belong to agents that are running
+    agent = REPO / "agent"
+    for path in [*agent.glob("state.json"), *agent.glob("state.*.json")]:
+        path.unlink(missing_ok=True)
+    for folder in agent.glob("outbox*"):
+        if folder.is_dir():
+            shutil.rmtree(folder, ignore_errors=True)
     return 0
 
 

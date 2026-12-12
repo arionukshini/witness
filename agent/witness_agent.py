@@ -1,13 +1,18 @@
-"""Witness agent: watches log files and seals them the moment an attack shows.
+"""Witness agent: records every log all the time, and seals them the moment an attack shows.
 
-1. Reads new log lines twice a second and checks them against rules.py.
-2. When a rule fires, copies all watched files at once and sends them to the
+1. Every few seconds sends size and SHA-256 of every watched file to the backend,
+   which signs and anchors them as a checkpoint. A log may only grow, so a log
+   that was rewritten shows. If the agent is killed, the checkpoints stop, and
+   the backend puts the silence on record.
+2. Reads new log lines twice a second and checks them against rules.py. Files
+   that must not change at all, like the SSH configuration, are compared whole.
+3. When a rule fires, copies all watched files at once and sends them to the
    backend, which signs and anchors them. The copy is made before anything else,
    so whatever the attacker does next comes too late.
-3. Afterwards reports every two seconds whether the files on this server still
+4. Afterwards reports every two seconds whether the files on this server still
    start with exactly what was sealed. If not, somebody changed them.
 
-If the backend is down, the copies wait in outbox/ and are sent later.
+If the backend is down, the copies wait in outbox-<host>/ and are sent later.
 
 Usage: python agent/witness_agent.py [--config FILE] [--dry-run]
 Needs Python 3.11 or newer and nothing else.
@@ -33,8 +38,10 @@ HERE = Path(__file__).resolve().parent
 MIN_SEAL_INTERVAL_S = 5
 HEARTBEAT_S = 2
 RETRY_S = 2
+STOP_TIMEOUT_S = 3  # how long a planned stop waits for its last checkpoint
+CONFIG_CHANGE = "config-change"  # a file that must not change did
 # If several rules fire together, the last one in this list names the seal
-SEVERITY = ["brute-force", "priv-change", "root-login"]
+SEVERITY = ["brute-force", CONFIG_CHANGE, "priv-change", "root-login"]
 # The backend cannot take more evidence for this incident, so open a new one
 INCIDENT_IS_OVER = {"incident_not_found", "incident_closed", "db_tampered"}
 
@@ -68,45 +75,99 @@ class Mark:
         return len(content) >= self.size and hashlib.sha256(content[: self.size]).hexdigest() == self.sha256
 
 
+def read_now(path: Path) -> bytes:
+    """The file as it is on disk. A deleted file counts as empty."""
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return b""
+
+
+def lines_removed(before: bytes, after: bytes) -> int:
+    return (Counter(before.splitlines()) - Counter(after.splitlines())).total()
+
+
 @dataclass
 class WatchedFile:
     name: str
     path: Path
     source: str
+    kind: str = "log"  # "log" may only grow. "file" must not change at all
     content: bytes = b""
-    read: Mark = Mark.of(b"")  # checked against the rules up to here
+    # Logs: checked against the rules up to here. Files: the content seen last
+    read: Mark = Mark.of(b"")
+    approved: Mark | None = None  # files: how it was when the agent first saw it
     sealed: list[Mark] = field(default_factory=list)  # one per seal in this incident
     sealed_content: bytes | None = None  # to say how many lines were removed
     reported: str | None = None  # hash of the last changed copy we uploaded
+    checked: Mark | None = None  # what the last checkpoint confirmed by the backend recorded
+    checked_content: bytes | None = None  # the same, to say how many lines were removed
+    _seen: bytes | None = None
     _stamp: tuple[int, int] | None = None
 
-    def new_lines(self) -> list[str]:
-        """Read the file if it changed and return complete lines not seen before."""
+    def _refresh(self) -> bool:
+        """Read the file again if it changed on disk. True if it did."""
         try:
             stat = self.path.stat()
             stamp = (stat.st_size, stat.st_mtime_ns)
             if stamp == self._stamp:
-                return []
+                return False
             content = self.path.read_bytes()
         except FileNotFoundError:
             stamp, content = (0, 0), b""  # deleting a log is one way to clean it up
-            if not self.content:
-                return []
+            if stamp == self._stamp:
+                return False
         self._stamp, self.content = stamp, content
+        return True
+
+    def new_lines(self) -> list[str]:
+        """For a log: read it if it changed and return complete lines not seen before."""
+        if not self._refresh():
+            return []
+        content = self.content
         end = content.rfind(b"\n") + 1
         start = self.read.size if self.read.starts(content) else end  # rewritten: nothing here is new
         self.read = Mark.of(content[:end])
         return content[start:end].decode("utf-8", "replace").splitlines()
 
+    def changed(self) -> str | None:
+        """For a file that must not change: says what is different, if it changed."""
+        if not self._refresh():
+            return None
+        before, before_mark = self._seen, self.read
+        now = Mark.of(self.content)
+        self._seen, self.read = self.content, now
+        if self.approved is None:
+            self.approved = now  # the first look: this is how it is supposed to be
+            return None
+        if now in (before_mark, self.approved):
+            return None  # the same, or put back the way it was
+        if not self.content:
+            return "was deleted"
+        old = set(before.decode("utf-8", "replace").splitlines()) if before is not None else None
+        new = [line.strip() for line in self.content.decode("utf-8", "replace").splitlines() if line.strip()]
+        added = [line for line in new if old is not None and line not in old]
+        return f"now says: {added[0]}" if added else "changed"
+
+    def intact(self, content: bytes) -> bool:
+        """Compared with the last confirmed checkpoint: a log only grew, a file did not change."""
+        if self.checked is None:
+            return True
+        if self.kind == "file":
+            return Mark.of(content) == self.checked
+        return self.checked.starts(content)
+
     @property
     def append_only(self) -> bool:
-        """Does the file still start with everything that was ever sealed?"""
+        """Does the file still hold everything that was sealed?"""
+        if self.kind == "file":
+            return not self.sealed or self.sealed[-1] == Mark.of(self.content)
         return all(mark.starts(self.content) for mark in self.sealed)
 
     def removed_lines(self) -> int | None:
         if self.sealed_content is None:
             return None
-        return (Counter(self.sealed_content.splitlines()) - Counter(self.content.splitlines())).total()
+        return lines_removed(self.sealed_content, self.content)
 
 
 class State:
@@ -125,6 +186,8 @@ class State:
                     if mine := saved["files"].get(file.name):
                         file.read = Mark(**mine["read"])
                         file.sealed = [Mark(**mark) for mark in mine["sealed"]]
+                        if approved := mine.get("approved"):
+                            file.approved = Mark(**approved)
             except (ValueError, KeyError, TypeError) as exc:
                 raise SystemExit(f"{path} cannot be read ({exc}). Delete it to start over.") from exc
 
@@ -135,7 +198,11 @@ class State:
             data = {
                 "incidentId": self.incident_id,
                 "files": {
-                    file.name: {"read": vars(file.read), "sealed": [vars(mark) for mark in file.sealed]}
+                    file.name: {
+                        "read": vars(file.read),
+                        "sealed": [vars(mark) for mark in file.sealed],
+                        "approved": vars(file.approved) if file.approved else None,
+                    }
                     for file in self.files
                 },
             }
@@ -197,8 +264,16 @@ class Outbox:
     def __len__(self) -> int:
         return len(self._waiting)
 
-    def add(self, match: rules.Match, files: dict[str, bytes]) -> None:
-        trigger = {"title": match.title, "rule": match.rule, "line": match.line, "detectedAt": utc_now()}
+    def add(self, match: rules.Match, files: dict[str, bytes], checkpoint_seq: int | None = None) -> None:
+        """`checkpoint_seq` is the last checkpoint confirmed before these files were read.
+
+        It is kept with the copy, because the seal may be sent much later, when newer
+        checkpoints exist that the copy does not fit.
+        """
+        trigger = {
+            "title": match.title, "rule": match.rule, "line": match.line, "detectedAt": utc_now(),
+            "checkpointSeq": checkpoint_seq,
+        }
         seal = Seal(self._folder / str(time.time_ns()), trigger, files)
         with self._changed:
             earlier = next((s for s in reversed(self._waiting) if s is not self._sending), None)
@@ -240,21 +315,46 @@ def utc_now() -> str:
 
 
 class Agent:
-    def __init__(self, host: str, state: State, outbox: Outbox, backend: Backend | DryRun, poll_s: float):
+    def __init__(
+        self,
+        host: str,
+        state: State,
+        outbox: Outbox,
+        backend: Backend | DryRun,
+        poll_s: float,
+        org_id: str = "northpeak",
+        checkpoint_s: int = 3,
+        pid_file: Path | None = None,
+    ):
         self._host = host
+        self._org = org_id
         self._state = state
         self._outbox = outbox
         self._backend = backend
         self._poll_s = poll_s
+        self._checkpoint_s = checkpoint_s
+        self._pid_file = pid_file
         self._rules = rules.all_rules()
         self._problem: str | None = None
+        self._restored = False  # asked the backend what the last checkpoint said
+        self._seq: int | None = None  # the last checkpoint the backend confirmed
 
     def run(self) -> None:
-        for work in (self._send_seals, self._report):
+        for work in (self._send_seals, self._report, self._record):
             threading.Thread(target=self._forever, args=(work,), daemon=True).start()
         while True:
             self._look()
             time.sleep(self._poll_s)
+
+    def stop(self) -> None:
+        """A planned stop: one last checkpoint says so, so the backend reports no silence."""
+        sent = self._restored and self._checkpoint(stopping=True, timeout=STOP_TIMEOUT_S)
+        if self._pid_file:
+            self._pid_file.unlink(missing_ok=True)
+        if sent:
+            say("Stopped. The backend knows that this stop was planned.")
+        else:
+            say("Stopped. The backend could not be told, so it will report the silence.", YELLOW)
 
     def _forever(self, work) -> None:
         while True:
@@ -276,19 +376,27 @@ class Agent:
 
     def _look(self) -> None:
         with self._state.lock:
-            lines = [line for file in self._state.files for line in file.new_lines()]
-            if not lines:
-                return
+            # Taken before any file is read, so the copy below always starts with what it recorded
+            seq = self._seq
+            files = self._state.files
+            fixed = [file for file in files if file.kind == "file"]
+            before = [(file.read, file.approved) for file in fixed]
+            lines = [line for file in files if file.kind == "log" for line in file.new_lines()]
             matches = [
                 rules.Match(rule.id, title, line)
                 for line in lines
                 for rule in self._rules
                 if (title := rule.check(line, self._host))
             ]
+            for file in fixed:
+                if what := file.changed():
+                    title = f"Configuration changed on {self._host}: {file.name}"
+                    matches.append(rules.Match(CONFIG_CHANGE, title, f"{file.source} {what}"))
             if matches:
-                files = {file.name: file.content for file in self._state.files}
-                self._outbox.add(max(matches, key=lambda match: SEVERITY.index(match.rule)), files)
-            self._state.save()
+                copy = {file.name: file.content for file in files}
+                self._outbox.add(max(matches, key=lambda match: SEVERITY.index(match.rule)), copy, seq)
+            if lines or matches or before != [(file.read, file.approved) for file in fixed]:
+                self._state.save()
         for match in matches:
             say(f"DETECTED {match.rule}: {match.title}", YELLOW)
 
@@ -312,6 +420,7 @@ class Agent:
                 known = {file.name: {mark.sha256 for mark in file.sealed} for file in state.files}
                 files = {n: c for n, c in files.items() if Mark.of(c).sha256 not in known.get(n, ())} or files
         meta = {
+            "orgId": self._org,
             "incidentId": incident_id,
             "hostname": self._host,
             "sources": {file.name: file.source for file in state.files},
@@ -368,7 +477,8 @@ class Agent:
         try:
             self._backend.heartbeat({"hostname": self._host, "incidentId": incident_id, "files": report})
             for file, content, mark, append_only in now:
-                if append_only:
+                if append_only or file.kind == "file":
+                    # A changed configuration is a detection and gets sealed again, not a drift report
                     file.reported = None
                 elif file.reported != mark.sha256:
                     meta = {"hostname": self._host, "incidentId": incident_id, "source": file.source}
@@ -387,6 +497,120 @@ class Agent:
             say(f"{incident_id} is gone from the backend, starting fresh")
             self._state.forget_incident()
             self._rules = rules.all_rules()
+
+    # The recorder: a checkpoint of every file, all the time, whether or not anything happened
+
+    def _record(self) -> None:
+        started = time.monotonic()
+        self._write_pid()
+        if not self._restored:
+            self._restore()
+        if self._restored:
+            self._checkpoint()
+        time.sleep(max(0, self._checkpoint_s - (time.monotonic() - started)))
+
+    def _write_pid(self) -> None:
+        """Lets demo/kill_agent.py find this process, and only while the file is fresh."""
+        if not self._pid_file:
+            return
+        partial = self._pid_file.with_suffix(".partial")
+        partial.write_text(json.dumps({"pid": os.getpid(), "hostname": self._host, "at": time.time()}), encoding="utf-8")
+        try:
+            partial.replace(self._pid_file)
+        except PermissionError:
+            pass  # Windows: somebody reads it right now. The next round writes it again
+
+    def _restore(self) -> None:
+        """After a start: what did the last checkpoint say, and do the files still fit it?
+
+        This is how a change made while the agent was dead comes to light.
+        """
+        try:
+            last = self._backend.last_checkpoint(self._org, self._host)
+        except (Unreachable, Refused) as exc:
+            self._connection(str(exc))
+            return
+        self._restored = True
+        if last.get("seq") is None:
+            return  # this server has never been recorded, or the demo was reset
+        recorded = {entry["source"]: entry for entry in last["files"]}
+        found = []
+        with self._state.lock:
+            for file in self._state.files:
+                if (entry := recorded.get(file.source)) is None:
+                    continue
+                file.checked = Mark(entry["size"], entry["sha256"])
+                if not file.intact(read_now(file.path)):
+                    found.append(f"{file.name} was {'changed' if file.kind == 'file' else 'rewritten'}")
+        away = f"While I was away ({seconds_in_words(seconds_since(last['at']))})"
+        if found:
+            say(f"{away}, {' and '.join(found)}", RED)
+        else:
+            say(f"{away}, the files only grew")
+
+    def _checkpoint(self, stopping: bool = False, timeout: float | None = None) -> bool:
+        """Send size and hash of every file as they are now. True if the backend confirmed it."""
+        with self._state.lock:
+            incident_id = self._state.incident_id
+            files = list(self._state.files)
+        now = [(file, read_now(file.path)) for file in files]
+        entries = [
+            {
+                "source": file.source, "kind": file.kind, "size": len(content),
+                "sha256": hashlib.sha256(content).hexdigest(), "intact": file.intact(content),
+            }
+            for file, content in now
+        ]
+        body = {
+            "orgId": self._org, "hostname": self._host, "intervalSeconds": self._checkpoint_s,
+            "files": entries, "incidentId": incident_id,
+        }
+        if stopping:
+            body["stopping"] = True
+        try:
+            answer = self._backend.checkpoint(body, timeout)
+        except (Unreachable, Refused) as exc:
+            # Nothing is kept for later. The next one tries again with the files as they are then,
+            # so the hole stays visible
+            self._connection(str(exc))
+            return False
+        self._connection(None)
+        seq = answer["seq"]
+        with self._state.lock:
+            first = self._seq is None
+            # A lower number means the backend forgot this server, for example after a demo reset
+            fresh = not first and seq <= self._seq
+            self._seq = seq
+            for (file, content), entry in zip(now, entries):
+                if not entry["intact"] and not fresh:
+                    word, what = ("CHANGED", "changed") if file.kind == "file" else ("REWRITTEN", "lost or changed lines")
+                    count = ""
+                    if file.kind == "log" and file.checked_content is not None:
+                        removed = lines_removed(file.checked_content, content)
+                        count = f" ({removed} line{'' if removed == 1 else 's'} removed)" if removed else ""
+                    say(f"{word}: {file.name} {what} since the last checkpoint{count}. Checkpoint {seq} records it", RED)
+                file.checked, file.checked_content = Mark.of(content), content
+        if fresh:
+            say(f"The backend has no earlier checkpoints of {self._host}. Recording starts over")
+        if first or fresh:
+            say(f"RECORDING {self._host}: checkpoint {seq} is on record. One every {self._checkpoint_s} s from now on", GREEN)
+        return True
+
+
+def seconds_since(at: str | None) -> float:
+    try:
+        then = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+    except ValueError:
+        return 0
+    return max(0.0, (datetime.now(timezone.utc) - then).total_seconds())
+
+
+def seconds_in_words(seconds: float) -> str:
+    seconds = round(seconds)
+    if seconds < 120:
+        return f"{seconds} s"
+    minutes = seconds // 60
+    return f"{minutes} min" if minutes < 120 else f"{minutes // 60} h {minutes % 60} min"
 
 
 # --- Start ------------------------------------------------------------------
@@ -418,25 +642,37 @@ def main() -> None:
     args = parser.parse_args()
     config, config_path = load_config(args.config)
 
-    folder = (config_path.resolve().parent / config["watchDir"]).resolve()
+    base = config_path.resolve().parent
+    folder = (base / config["watchDir"]).resolve()
     if not folder.is_dir():
         raise SystemExit(f"{folder} does not exist. For the demo, run demo/make_baseline.py first.")
     host = config["hostname"]
+    org_id = config.get("orgId", "northpeak")
+    checkpoint_s = int(config.get("checkpointSeconds", 3))
     files = [WatchedFile(name, folder / name, f"{host}:{config['sourceDir']}/{name}") for name in config["files"]]
-    state = State(None if args.dry_run else HERE / "state.json", files)
-    outbox = Outbox(HERE / ("outbox-dry-run" if args.dry_run else "outbox"))
+    for fixed in config.get("fixedFiles", []):
+        path = (base / fixed["path"]).resolve()
+        files.append(WatchedFile(path.name, path, f"{host}:{fixed['source']}", kind="file"))
+    if len({file.name for file in files}) < len(files):
+        raise SystemExit(f"{config_path}: two watched files have the same name.")
+    # Each server keeps its own memory, so two agents on one computer do not mix them up
+    state = State(None if args.dry_run else HERE / f"state.{host}.json", files)
+    outbox = Outbox(HERE / (f"outbox-dry-run-{host}" if args.dry_run else f"outbox-{host}"))
     backend = DryRun() if args.dry_run else Backend(config["api"], config["token"])
+    pid_file = None if args.dry_run else HERE / f"state.{host}.pid"
 
-    say(f"Witness agent on {host}, watching {', '.join(config['files'])} in {folder}")
-    say(f"Rules: {', '.join(rule.id for rule in rules.all_rules())}. Backend: {backend.url}")
+    say(f"Witness agent on {host} for {org_id}, watching {', '.join(file.name for file in files)}")
+    rule_ids = [rule.id for rule in rules.all_rules()] + ([CONFIG_CHANGE] if any(f.kind == "file" for f in files) else [])
+    say(f"Rules: {', '.join(rule_ids)}. Checkpoints every {checkpoint_s} s. Backend: {backend.url}")
     if state.incident_id:
         say(f"Continuing {state.incident_id}")
     if len(outbox):
         say(f"{len(outbox)} seal(s) from last time still to send")
+    agent = Agent(host, state, outbox, backend, config["pollSeconds"], org_id, checkpoint_s, pid_file)
     try:
-        Agent(host, state, outbox, backend, config["pollSeconds"]).run()
+        agent.run()
     except KeyboardInterrupt:
-        say("Stopped")
+        agent.stop()
 
 
 if __name__ == "__main__":

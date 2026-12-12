@@ -1,3 +1,5 @@
+import json
+import os
 import threading
 import time
 
@@ -52,8 +54,9 @@ class FakeBackend:
 
     def __init__(self):
         self.up = True
-        self.seals, self.reports, self.drifts = [], [], []
+        self.seals, self.reports, self.drifts, self.checkpoints = [], [], [], []
         self.gone: set[str] = set()
+        self.last = {"seq": None, "at": None, "files": []}
 
     def _check(self, incident_id):
         if not self.up:
@@ -74,23 +77,38 @@ class FakeBackend:
     def drift(self, meta, name, content):
         self.drifts.append((name, content))
 
+    def checkpoint(self, body, timeout=None):
+        self._check(None)
+        self.checkpoints.append(body)
+        return {"hostId": "northpeak.srv01", "seq": len(self.checkpoints), "at": "", "tarId": None}
+
+    def last_checkpoint(self, org_id, hostname):
+        self._check(None)
+        return self.last
+
 
 class Server:
     """The agent, its two log files and everything it keeps on disk."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, fixed=False):
         self.folder = folder
+        self.fixed = fixed
         self.backend = FakeBackend()
         self.write("auth.log", NORMAL)
         self.write("syslog", "Dec 13 09:10:00 srv01 systemd[1]: Started.")
+        if fixed:
+            self.write("sshd_config", "Port 22", "PermitRootLogin no")
         self.start()
 
     def start(self):
         names = ("auth.log", "syslog")
         files = [WatchedFile(name, self.folder / name, f"srv01:/var/log/{name}") for name in names]
+        if self.fixed:
+            files.append(WatchedFile("sshd_config", self.folder / "sshd_config", "srv01:/etc/ssh/sshd_config", "file"))
         self.state = State(self.folder / "state.json", files)
         self.outbox = Outbox(self.folder / "outbox")
-        self.agent = Agent("srv01", self.state, self.outbox, self.backend, 0.01)
+        self.pid_file = self.folder / "state.srv01.pid"
+        self.agent = Agent("srv01", self.state, self.outbox, self.backend, 0.01, pid_file=self.pid_file)
 
     def write(self, name, *lines, mode="wb"):
         with (self.folder / name).open(mode) as log:
@@ -101,14 +119,24 @@ class Server:
         self.agent._look()
 
 
-@pytest.fixture
-def server(tmp_path, monkeypatch):
+def make_server(tmp_path, monkeypatch, fixed=False):
     monkeypatch.setattr(witness_agent, "MIN_SEAL_INTERVAL_S", 0)
     monkeypatch.setattr(witness_agent, "HEARTBEAT_S", 0)
     monkeypatch.setattr(witness_agent, "RETRY_S", 0.01)
-    server = Server(tmp_path)
+    server = Server(tmp_path, fixed)
     server.agent._look()
     return server
+
+
+@pytest.fixture
+def server(tmp_path, monkeypatch):
+    return make_server(tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def guarded(tmp_path, monkeypatch):
+    """A server that also watches its SSH configuration."""
+    return make_server(tmp_path, monkeypatch, fixed=True)
 
 
 def test_first_seal_takes_every_file_and_later_ones_only_what_changed(server):
@@ -222,3 +250,159 @@ def test_detection_does_not_wait_for_a_slow_backend(server, monkeypatch):
     sender.join(5)
     server.agent._send_seals()
     assert len(server.backend.seals) == 2
+
+
+# --- The recorder -----------------------------------------------------------
+
+
+def intact(body):
+    return {file["source"].split("/")[-1]: file["intact"] for file in body["files"]}
+
+
+def test_checkpoints_start_without_an_attack_and_report_a_rewrite_once(server, capsys):
+    agent = server.agent
+    agent._restore()
+    agent._checkpoint()
+    server.append(NORMAL)
+    agent._checkpoint()
+    server.write("auth.log", NORMAL)  # the attacker removes a line before any rule fired
+    agent._checkpoint()
+    agent._checkpoint()
+    assert [intact(body)["auth.log"] for body in server.backend.checkpoints] == [True, True, False, True]
+    assert all(intact(body)["syslog"] for body in server.backend.checkpoints)
+    out = capsys.readouterr().out
+    assert out.count("REWRITTEN: auth.log") == 1 and "(1 line removed)" in out
+    first = server.backend.checkpoints[0]
+    assert first["orgId"] == "northpeak" and first["hostname"] == "srv01" and first["intervalSeconds"] == 3
+    assert first["incidentId"] is None and "stopping" not in first
+
+
+def test_a_restarted_agent_finds_what_was_done_while_it_was_dead(server, capsys):
+    server.agent._restore()
+    server.agent._checkpoint()
+    server.backend.last = {"seq": 1, "at": witness_agent.utc_now(), "files": server.backend.checkpoints[-1]["files"]}
+    server.write("auth.log", "nothing to see")  # the agent is dead meanwhile
+    server.start()
+    server.agent._restore()
+    server.agent._checkpoint()
+    assert intact(server.backend.checkpoints[-1]) == {"auth.log": False, "syslog": True}
+    assert "While I was away (0 s), auth.log was rewritten" in capsys.readouterr().out
+
+
+def test_after_a_restart_with_only_growth_nothing_is_flagged(server, capsys):
+    server.agent._restore()
+    server.agent._checkpoint()
+    server.backend.last = {"seq": 1, "at": witness_agent.utc_now(), "files": server.backend.checkpoints[-1]["files"]}
+    server.write("auth.log", NORMAL, NORMAL)
+    server.start()
+    server.agent._restore()
+    server.agent._checkpoint()
+    assert all(intact(server.backend.checkpoints[-1]).values())
+    assert "the files only grew" in capsys.readouterr().out
+
+
+def test_no_checkpoints_before_the_backend_said_what_it_last_recorded(server):
+    server.backend.up = False
+    server.agent._checkpoint_s = 0  # no waiting in a test
+    server.agent._record()
+    assert not server.agent._restored and server.backend.checkpoints == []
+
+
+def test_checkpoints_that_could_not_be_sent_are_not_collected(server):
+    server.agent._restore()
+    server.backend.up = False
+    assert not server.agent._checkpoint()
+    assert not server.agent._checkpoint()
+    server.backend.up = True
+    assert server.agent._checkpoint()
+    assert len(server.backend.checkpoints) == 1
+
+
+def test_a_seal_names_the_checkpoint_confirmed_before_its_copy(server):
+    server.agent._restore()
+    server.agent._checkpoint()
+    server.agent._checkpoint()
+    server.append(LOGIN)  # copied after checkpoint 2
+    server.agent._checkpoint()  # 3 came later and does not fit the copy
+    server.start()  # the number survives a restart in the outbox
+    server.agent._send_seals()
+    meta = server.backend.seals[0][1]
+    assert meta["checkpointSeq"] == 2 and meta["orgId"] == "northpeak"
+
+
+def test_a_seal_before_any_checkpoint_names_none(server):
+    server.append(LOGIN)
+    server.agent._send_seals()
+    assert server.backend.seals[0][1]["checkpointSeq"] is None
+
+
+def test_checkpoints_name_the_incident_being_sealed_into(server):
+    server.agent._restore()
+    server.append(LOGIN)
+    server.agent._send_seals()
+    server.agent._checkpoint()
+    assert server.backend.checkpoints[-1]["incidentId"] == "INC-1"
+
+
+def test_a_planned_stop_is_announced_and_the_pid_file_goes(server):
+    server.agent._restore()
+    server.agent._write_pid()
+    saved = json.loads(server.pid_file.read_text())
+    assert saved["pid"] == os.getpid() and saved["hostname"] == "srv01"
+    server.agent.stop()
+    assert server.backend.checkpoints[-1]["stopping"] is True
+    assert not server.pid_file.exists()
+
+
+def test_a_demo_reset_on_the_backend_is_not_called_tampering(server, capsys):
+    server.agent._restore()
+    server.agent._checkpoint()
+    server.agent._checkpoint()
+    server.write("auth.log", NORMAL + " (new baseline)")
+    server.backend.checkpoints.clear()  # the backend forgot this server
+    server.agent._checkpoint()
+    out = capsys.readouterr().out
+    assert "REWRITTEN" not in out and "Recording starts over" in out
+
+
+# --- Files that must not change --------------------------------------------
+
+
+def test_a_changed_configuration_is_detected_and_sealed(guarded):
+    guarded.write("sshd_config", "Port 22", "PermitRootLogin yes")
+    guarded.agent._look()
+    guarded.agent._send_seals()
+    _, meta, files = guarded.backend.seals[0]
+    assert meta["rule"] == "config-change"
+    assert meta["line"] == "srv01:/etc/ssh/sshd_config now says: PermitRootLogin yes"
+    assert files["sshd_config"].endswith(b"PermitRootLogin yes\n")
+    assert set(files) == {"auth.log", "syslog", "sshd_config"}
+    guarded.agent._report()
+    assert guarded.backend.reports[-1]["sshd_config"] is True  # the new state is the sealed one
+
+
+def test_putting_the_configuration_back_is_not_an_attack(guarded):
+    guarded.write("sshd_config", "Port 22", "PermitRootLogin yes")
+    guarded.agent._look()
+    guarded.agent._send_seals()
+    guarded.write("sshd_config", "Port 22", "PermitRootLogin no")
+    guarded.agent._look()
+    assert len(guarded.outbox) == 0
+
+
+def test_a_configuration_changed_while_the_agent_was_dead_is_detected_at_start(guarded):
+    guarded.agent._look()
+    guarded.write("sshd_config", "Port 2222", "PermitRootLogin no")
+    guarded.start()
+    guarded.agent._look()
+    assert len(guarded.outbox) == 1
+
+
+def test_the_recorder_checks_whole_files_not_just_their_start(guarded):
+    guarded.agent._restore()
+    guarded.agent._checkpoint()
+    guarded.write("sshd_config", "Port 22", "PermitRootLogin no", "PermitEmptyPasswords yes")  # only grew
+    guarded.agent._checkpoint()
+    body = guarded.backend.checkpoints[-1]
+    assert intact(body)["sshd_config"] is False
+    assert {file["source"].split("/")[-1]: file["kind"] for file in body["files"]}["sshd_config"] == "file"
