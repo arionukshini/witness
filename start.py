@@ -8,6 +8,7 @@ Usage: python start.py
 
 import json
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -19,6 +20,7 @@ VENV = ROOT / "backend" / ".venv"
 VENV_PYTHON = VENV / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 LOGS = ROOT / "demo" / "server" / "var" / "log"
 BACKEND = "http://localhost:8000"
+PORTS = {8000: "backend", 5173: "console", 5174: "verifier"}
 
 
 def run(*command: str | Path, cwd: Path = ROOT) -> None:
@@ -31,6 +33,15 @@ def find(tool: str, why: str) -> str:
     if not path:
         raise SystemExit(f"{tool} was not found. {why}")
     return path
+
+
+def check_ports() -> None:
+    for port, name in PORTS.items():
+        try:
+            socket.create_connection(("localhost", port), timeout=0.3).close()
+        except OSError:
+            continue
+        raise SystemExit(f"Port {port} is in use, but the {name} needs it. Is Witness already running?")
 
 
 def prepare() -> None:
@@ -63,6 +74,7 @@ def ready() -> bool:
 
 
 def main() -> None:
+    check_ports()
     prepare()
     print("4/4  Starting. The first start registers the organisations, which takes about 30 seconds", flush=True)
     services = {
@@ -79,7 +91,7 @@ def main() -> None:
         while True:
             for name, process in running.items():
                 if process.poll() is not None:
-                    raise SystemExit(f"The {name} stopped. Its message is above. Is its port already in use?")
+                    raise SystemExit(f"The {name} stopped. Its message is above.")
             if not announced and ready():
                 announced = True
                 python = "py -3" if sys.platform == "win32" else "python3"

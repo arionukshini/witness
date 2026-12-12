@@ -148,7 +148,7 @@ function drawEvent(event, index, all) {
     "li",
     { className: event.state },
     element("p", { className: "label", text: event.label }),
-    element("p", { className: "meta", text: `${event.who} · ${when} · version ${event.version}` }),
+    element("p", { className: "meta", text: `${event.who} · ${when} · version\u00a0${event.version}` }),
     element("p", { className: "summary", text: event.summary }),
     event.files.length ? element("p", { className: "meta", text: `Added ${event.files.join(", ")}` }) : null,
     event.state === "fail" ? element("p", { className: "altered", text: "This record is not the one that was anchored and signed" }) : null,
