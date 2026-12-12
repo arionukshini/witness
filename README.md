@@ -16,10 +16,46 @@ Team Mosaic, University of Prishtina. BlockJump Open Innovation Challenges 2026,
 | `demo/` | Demo server folder, attack scripts, runbook | Florentina |
 | `docs/` | [Shared contract](docs/CONTRACT.md) and Registry notes | all |
 
-## How to run
+## Run it
 
-1. Registry and chain: [infra/README.md](infra/README.md)
-2. Backend: [backend/README.md](backend/README.md)
-3. Console, agent and verifier: to be added
+You need Docker with Compose v2 and Python 3.11 or newer. Run everything from the repository root.
 
-To check steps 1 and 2 together, run `backend/scripts/e2e.py` with the Python in `backend/.venv`. It plays the whole demo story and stops at the first thing that does not behave.
+1. Start the Compellio Registry and a local chain:
+
+   ```
+   docker compose -f infra/docker-compose.yml up -d
+   ```
+
+2. Start the backend and leave it running.
+
+   Windows:
+
+   ```
+   py -3 -m venv backend/.venv
+   backend\.venv\Scripts\python -m pip install -r backend/requirements.txt
+   cd backend
+   .venv\Scripts\python -m uvicorn app.main:app --host localhost --port 8000
+   ```
+
+   Linux:
+
+   ```
+   python3 -m venv backend/.venv
+   backend/.venv/bin/python -m pip install -r backend/requirements.txt
+   cd backend
+   .venv/bin/python -m uvicorn app.main:app --host localhost --port 8000
+   ```
+
+   The first start registers our TAR profiles and organisations. This takes about 30 seconds.
+
+3. In a second terminal, play the whole story against it: seal, attacker clean-up, hand-off, and an insider who edits the database.
+
+   ```
+   backend\.venv\Scripts\python backend/scripts/e2e.py
+   ```
+
+   On Linux use `backend/.venv/bin/python`. The script stops at the first thing that does not behave.
+
+4. Console, agent and verifier: to be added.
+
+More detail, and a way to run without Docker: [infra/README.md](infra/README.md) and [backend/README.md](backend/README.md). How we use the Registry: [docs/compellio-notes.md](docs/compellio-notes.md).

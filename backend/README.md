@@ -32,7 +32,7 @@ cd backend
 - Settings come from `.env` in the repository root, see `.env.example`. Without one, the defaults work and the agent token is `change-me`.
 - Interactive API docs: http://localhost:8000/docs
 
-The first start registers three TAR profiles and the three organisations, which takes about 25 seconds. Until then, write calls answer `503 registry_not_ready`.
+The first start registers three TAR profiles and the three organisations, which takes about 30 seconds. Until then, write calls answer `503 registry_not_ready`.
 
 ## Scripts
 
