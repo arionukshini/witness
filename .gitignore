@@ -33,3 +33,9 @@ npm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Our own working files
+/report/
+/recording/
+/demo/RUNBOOK.md
+/demo/stand_in.py

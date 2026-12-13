@@ -50,8 +50,6 @@ Wait until "Flight recorder" on the start page shows anchored checkpoints for bo
 | `py -3 demo/insider_tamper.py` | An insider rewrites our database. "Check against the blockchain" turns red. Download the package again and verify it: **NOT VERIFIED** |
 | `py -3 demo/reset.py` | Back to the start |
 
-The 2-minute video follows [demo/RUNBOOK.md](demo/RUNBOOK.md).
-
 Without clicking, the same story as a script that stops at the first thing that does not behave:
 
 ```
@@ -75,7 +73,7 @@ On Linux it is `backend/.venv/bin/python`. To start the parts one by one, or wit
 | [`console/`](console/README.md) | React web app |
 | [`agent/`](agent/README.md) | Python collector that seals logs on detection |
 | [`verify/`](verify/README.md) | Independent verifier, a static page |
-| [`demo/`](demo/README.md) | Demo server, attack scripts, runbook |
+| [`demo/`](demo/README.md) | Demo servers and attack scripts |
 | [`docs/`](docs/CONTRACT.md) | The contract between the parts, and [how we use the Registry](docs/compellio-notes.md) |
 
 ## Limits

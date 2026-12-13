@@ -16,11 +16,8 @@ Two pretend servers and the people who attack them. Everything here is simulated
 | `cleanup.py` | outside attacker | Deletes their lines from `auth.log` of `srv01` |
 | `plant_false_warning.py` | somebody on the network | Writes a warning straight into BCBCTI, which has no login: NorthPeak supposedly reports an attacker at `10.0.0.21`, which is our own backup server. Then shows that the backend refuses it |
 | `insider_tamper.py [INCIDENT] [--file NAME]` | somebody at NorthPeak | Changes the attacker's address in the stored evidence, then fixes every hash in the database |
-| `stand_in.py share\|redact\|report` | us, at the console | Does what the console's buttons do, for as long as they do not exist: warn the others, make a redacted copy for the insurer, file the NIS2 early warning |
 | `reset.py` | us | Back to a clean start for both servers. The services and the agents can keep running |
 
 Run them from the repository root, for example `py -3 demo/attack.py` (on Linux `python3`). They need nothing but Python.
 
 The patients, doctors, phone numbers and personal numbers in the logs are invented.
-
-Recording the video: [RUNBOOK.md](RUNBOOK.md).

@@ -13,7 +13,7 @@ Open http://localhost:5173. The backend has to run. The port is fixed, because t
 - **Acting as** stands in for a login. Each organisation signs with its own key on the backend. The choice is saved per browser.
 - The list and the incident page ask the backend for news every 2 seconds.
 - The start page also shows the **flight recorder** (every server and its checkpoints, silences included) and the **warnings** in BCBCTI, trusted or refused, with the servers that blocked them.
-- On an incident, any organisation can **Warn the others** (indicators from the sealed evidence, sent through BCBCTI), make a **Copy without private data** (hide lines, sign, download the zip for the verifier) and **file the NIS2 reports** in "Reports to the authorities". These do what `demo/stand_in.py` does.
+- On an incident, any organisation can **Warn the others** (indicators from the sealed evidence, sent through BCBCTI), make a **Copy without private data** (hide lines, sign, download the zip for the verifier) and **file the NIS2 reports** in "Reports to the authorities".
 - `VITE_API_URL` and `VITE_VERIFY_URL` in the root `.env` change the addresses.
 
 | Folder | |

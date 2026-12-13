@@ -1,7 +1,7 @@
 # Shared contract (docs/CONTRACT.md)
 
 
-This file is the single source of truth for the three parts of Witness. If your code and this file disagree, this file wins. If this file is wrong or missing something, tell your teammate; don't silently invent a different shape. The Registry facts were checked against our own running Registry and the official Getting Started guide on 12 December 2026.
+This file is the single source of truth for the three parts of Witness. If your code and this file disagree, this file wins. The Registry facts were checked against our own running Registry and the official Getting Started guide on 12 December 2026.
 
 ## 1. What Witness is (one paragraph)
 
@@ -9,7 +9,7 @@ Witness seals security evidence the moment an incident is detected and records e
 
 Around that core, Witness covers an attack from before it is noticed until it is reported: it records the logs continuously (section 12), warns other organisations (13), shares evidence without private data (14) and proves what was reported to the authorities, and when (15).
 
-Six differentiators (the whole team should be able to say these from memory):
+What makes it different:
 1. **Seal on detection.** The agent seals the logs seconds after a detection rule fires, before an attacker can clean them up.
 2. **Multi-party chain of custody.** One TAR per incident; each TAR version is one custody event; a hand-off is only complete when the receiving organisation countersigns it with its own key.
 3. **Zero-trust verification.** A static verifier page that takes an evidence package, hashes everything locally, and reads checksums straight from the chain over JSON-RPC. It never calls the Witness backend.
@@ -21,19 +21,17 @@ Six differentiators (the whole team should be able to say these from memory):
 
 ```
 witness/
-├── infra/                    Compellio Registry API, BCBCTI + local chain (docker compose) [Arion]
-├── backend/                  FastAPI + SQLite: incidents, evidence store, signing, Registry client  [Arion]
-├── console/                  React + Vite + TypeScript + Tailwind web app                 [Arjanita]
-├── agent/                    Python collector: watches logs, seals on detection           [Florentina]
-├── verify/                   Standalone zero-trust verifier (static HTML + JS)            [Florentina]
-├── demo/                     Fake company server folder, attack/cleanup/insider scripts, demo runbook  [Florentina]
+├── infra/                    Compellio Registry API, BCBCTI + local chain (docker compose)
+├── backend/                  FastAPI + SQLite: incidents, evidence store, signing, Registry client
+├── console/                  React + Vite + TypeScript + Tailwind web app
+├── agent/                    Python collector: watches logs, seals on detection
+├── verify/                   Standalone zero-trust verifier (static HTML + JS)
+├── demo/                     Fake company server folder, attack/cleanup/insider scripts
 ├── docs/CONTRACT.md          This file
 ├── docs/redaction-test-vector.json   Shared test vector for section 14
-├── docs/compellio-notes.md   What we verified about the Registry and TAR contract        [Arion]
-└── README.md                 How to run everything                                         [all]
+├── docs/compellio-notes.md   What we verified about the Registry and TAR contract
+└── README.md                 How to run everything
 ```
-
-Each person works only inside their own folders. Touching another person's folder = ask them first.
 
 ## 3. Ports and environment
 
@@ -278,7 +276,7 @@ WITNESS-INC-2026-0042-v4.zip
 
 The package's own hash (`packageSha256` in hand-off records) is SHA-256 of the zip bytes. The hand-off offer is created first, so the zip handed over for that offer contains versions up to the one *before* the offer. Keep that rule: **a package for hand-off contains every version up to and including `offeredSeq - 1`.** A package downloaded at any other time contains all versions.
 
-## 9. What the verifier checks (the same list appears in the report)
+## 9. What the verifier checks
 
 For a dropped package, with an RPC URL (default `chain.rpcHint`, editable):
 1. **Network:** `eth_chainId` equals the chain id in every TAR id.
@@ -308,7 +306,7 @@ Every result is a plain-language line with a green/amber/red state, e.g. "auth.l
 6. `demo/insider_tamper.py` (a NorthPeak insider) edits the stored evidence copy and also rewrites its hash in the database, so our own database looks consistent. The console's "Check against blockchain" shows `db_tampered`.
 7. Sentinel opens the verifier in another browser, drops the package it received: green. Drops a package exported after the insider tampering: red, with the exact file and version.
 
-Part two extends the story (the order for the video is in `demo/RUNBOOK.md`):
+Part two extends the story:
 
 8. The recorder was running before the attack: `srv01` has a row of anchored checkpoints.
 9. The attacker kills the agent to work unseen. Seconds later the silence is on record in the same incident, and when the agent is back, the next checkpoint says what was changed in the dark.
@@ -320,7 +318,7 @@ Part two extends the story (the order for the video is in `demo/RUNBOOK.md`):
 ## 11. Backend storage (so the demo scripts can attack it)
 
 - SQLite file: `backend/data/witness.db`. Stored evidence copies: `backend/data/evidence/<incidentId>/<evidenceId>__<name>`. Both gitignored.
-- Tables (Arion may add columns, but must not rename these):
+- Tables:
   - `orgs(org_id PK, name, role, public_key, tar_id, tar_checksum)`
   - `incidents(incident_id PK, title, description, status, tar_id, holder, created_at)`
   - `versions(incident_id, version, record_json, checksum, anchored INTEGER, created_at, PK(incident_id, version))`

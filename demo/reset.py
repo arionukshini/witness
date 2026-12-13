@@ -37,7 +37,7 @@ def main() -> int:
     for folder in agent.glob("outbox*"):
         if folder.is_dir():
             shutil.rmtree(folder, ignore_errors=True)
-    shutil.rmtree(REPO / "demo" / "server" / "downloads", ignore_errors=True)  # copies made by stand_in.py
+    shutil.rmtree(REPO / "demo" / "server" / "downloads", ignore_errors=True)
     return 0
 
 
