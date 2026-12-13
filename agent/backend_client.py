@@ -45,7 +45,7 @@ class Backend:
         self.url = url.rstrip("/")
         self._token = token
 
-    def _call(self, path: str, body: bytes | None, content_type: str | None, timeout: float) -> dict:
+    def _call(self, path: str, body: bytes | None, content_type: str | None, timeout: float):
         """POST when there is a body, GET otherwise."""
         headers = {"X-Witness-Agent-Token": self._token}
         if content_type:
@@ -68,7 +68,7 @@ class Backend:
             refused = isinstance(reason, ConnectionRefusedError)
             raise Unreachable(f"nothing answers at {self.url}" if refused else f"{self.url}: {reason}") from exc
 
-    def _json(self, path: str, body: dict, timeout: float) -> dict:
+    def _json(self, path: str, body: dict, timeout: float):
         return self._call(path, json.dumps(body).encode(), "application/json", timeout)
 
     def seal(self, meta: dict, files: dict[str, bytes]) -> dict:
@@ -90,6 +90,14 @@ class Backend:
     def last_checkpoint(self, org_id: str, hostname: str) -> dict:
         query = urllib.parse.urlencode({"orgId": org_id, "hostname": hostname})
         return self._call(f"checkpoint?{query}", None, None, REPORT_TIMEOUT_S)
+
+    def threats(self, org_id: str) -> list:
+        """Trusted warnings from the other organisations. The backend has checked them already."""
+        query = urllib.parse.urlencode({"orgId": org_id})
+        return self._call(f"threats?{query}", None, None, REPORT_TIMEOUT_S)
+
+    def sighting(self, body: dict) -> dict:
+        return self._json("sighting", body, REPORT_TIMEOUT_S)
 
 
 class DryRun:
@@ -122,3 +130,10 @@ class DryRun:
 
     def last_checkpoint(self, org_id: str, hostname: str) -> dict:
         return {"seq": None, "at": None, "files": []}
+
+    def threats(self, org_id: str) -> list:
+        return []
+
+    def sighting(self, body: dict) -> dict:
+        print("POST /api/agent/sighting", json.dumps(body, indent=2))
+        return {"stixId": body["stixId"], "new": True}

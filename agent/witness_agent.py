@@ -11,6 +11,9 @@
    so whatever the attacker does next comes too late.
 4. Afterwards reports every two seconds whether the files on this server still
    start with exactly what was sealed. If not, somebody changed them.
+5. With a block list in its settings, it also listens for warnings from the other
+   organisations, blocks what they name, looks for it in the logs, and reports
+   back when the attacker turns up here.
 
 If the backend is down, the copies wait in outbox-<host>/ and are sent later.
 
@@ -33,12 +36,14 @@ from pathlib import Path
 
 import rules
 from backend_client import Backend, DryRun, Refused, Unreachable
+from threats import Warnings, action_of, org_name, short_tar
 
 HERE = Path(__file__).resolve().parent
 MIN_SEAL_INTERVAL_S = 5
 HEARTBEAT_S = 2
 RETRY_S = 2
 STOP_TIMEOUT_S = 3  # how long a planned stop waits for its last checkpoint
+THREATS_S = 3  # how often to ask for new warnings
 CONFIG_CHANGE = "config-change"  # a file that must not change did
 # If several rules fire together, the last one in this list names the seal
 SEVERITY = ["brute-force", CONFIG_CHANGE, "priv-change", "root-login"]
@@ -206,7 +211,8 @@ class State:
                     for file in self.files
                 },
             }
-            partial = self._path.with_suffix(".partial")
+            # Its own temporary name: the .pid file of this server is written at the same time
+            partial = self._path.with_name(self._path.name + ".partial")
             partial.write_text(json.dumps(data, indent=2), encoding="utf-8")
             partial.replace(self._path)
 
@@ -325,6 +331,7 @@ class Agent:
         org_id: str = "northpeak",
         checkpoint_s: int = 3,
         pid_file: Path | None = None,
+        warnings: Warnings | None = None,
     ):
         self._host = host
         self._org = org_id
@@ -338,10 +345,14 @@ class Agent:
         self._problem: str | None = None
         self._restored = False  # asked the backend what the last checkpoint said
         self._seq: int | None = None  # the last checkpoint the backend confirmed
+        self._warnings = warnings
+        self._sightings: dict[str, tuple[str, str, str]] = {}  # STIX id: line, action, when, not yet reported
+        self._wake = threading.Event()
 
     def run(self) -> None:
-        for work in (self._send_seals, self._report, self._record):
-            threading.Thread(target=self._forever, args=(work,), daemon=True).start()
+        work = [self._send_seals, self._report, self._record] + ([self._listen] if self._warnings else [])
+        for job in work:
+            threading.Thread(target=self._forever, args=(job,), daemon=True).start()
         while True:
             self._look()
             time.sleep(self._poll_s)
@@ -397,8 +408,13 @@ class Agent:
                 self._outbox.add(max(matches, key=lambda match: SEVERITY.index(match.rule)), copy, seq)
             if lines or matches or before != [(file.read, file.approved) for file in fixed]:
                 self._state.save()
+            seen = self._watch_for_warned(lines)
         for match in matches:
             say(f"DETECTED {match.rule}: {match.title}", YELLOW)
+        for item, line, action in seen:
+            self._say_seen(item, line, action)
+        if seen:
+            self._wake.set()
 
     # Sealing
 
@@ -513,7 +529,7 @@ class Agent:
         """Lets demo/kill_agent.py find this process, and only while the file is fresh."""
         if not self._pid_file:
             return
-        partial = self._pid_file.with_suffix(".partial")
+        partial = self._pid_file.with_name(self._pid_file.name + ".partial")
         partial.write_text(json.dumps({"pid": os.getpid(), "hostname": self._host, "at": time.time()}), encoding="utf-8")
         try:
             partial.replace(self._pid_file)
@@ -596,6 +612,106 @@ class Agent:
             say(f"RECORDING {self._host}: checkpoint {seq} is on record. One every {self._checkpoint_s} s from now on", GREEN)
         return True
 
+    # Warnings from the other organisations
+
+    def _listen(self) -> None:
+        """Ask for the trusted warnings, act on new ones, and report sightings."""
+        self._send_sightings()
+        try:
+            current = self._backend.threats(self._org)
+        except (Unreachable, Refused) as exc:
+            self._connection(str(exc))  # the list on disk keeps protecting meanwhile
+        else:
+            self._connection(None)
+            with self._state.lock:
+                added, removed = self._warnings.update(current)
+                if not self._warnings.blocklist.exists():
+                    self._warnings.write_blocklist()  # somebody deleted it. What we know still counts
+            added.sort(key=lambda item: item.get("kind") != "ip")  # addresses first
+            for item in added:
+                say(f"WARNING from {org_name(item.get('sharedBy'))}: {item['value']}. Registered as {short_tar(item.get('tarId'))}", YELLOW)
+            for item in removed:
+                say(f"The warning about {item['value']} was withdrawn. It no longer counts here")
+            if any(item.get("kind") == "ip" for item in added + removed):
+                listed = [item["value"] for item in self._warnings.addresses()]
+                say(f"Block list of {self._host}: {', '.join(listed) or 'empty'}. The firewall reads it from {self._warnings.blocklist.name}")
+            for item in added:
+                self._look_back(item)
+            self._send_sightings()
+        self._wake.wait(THREATS_S)
+        self._wake.clear()
+
+    def _look_back(self, item: dict) -> None:
+        """Was this attacker here before? The first question every security team asks."""
+        with self._state.lock:
+            logs = [file for file in self._state.files if file.kind == "log"]
+        found = [
+            (file.name, line)
+            for file in logs
+            for line in read_now(file.path).decode("utf-8", "replace").splitlines()
+            if self._warnings.matches(item, line)
+        ]
+        names = " and ".join(file.name for file in logs)
+        if not found:
+            say(f"Looked back through {names}: {item['value']} was never here")
+            return
+        name, line = found[0]
+        say(f"LOOKED BACK: {item['value']} was here before, {len(found)} line(s). First in {name}: {line}", RED)
+        with self._state.lock:
+            if item["stixId"] not in self._warnings.sighted:
+                self._sightings.setdefault(item["stixId"], (line, action_of(line), utc_now()))
+
+    def _watch_for_warned(self, lines: list[str]) -> list[tuple[dict, str, str]]:
+        """New log lines that name somebody we were warned about. Called with the lock held."""
+        if not self._warnings:
+            return []
+        seen = []
+        for line in lines:
+            for item in self._warnings.found_in(line):
+                stix_id = item["stixId"]
+                if stix_id in self._warnings.sighted or stix_id in self._sightings:
+                    continue  # only the first sighting counts
+                action = action_of(line)
+                self._sightings[stix_id] = (line, action, utc_now())
+                seen.append((item, line, action))
+        return seen
+
+    def _say_seen(self, item: dict, line: str, action: str) -> None:
+        who = org_name(item.get("sharedBy"))
+        if action == "blocked":
+            say(f"BLOCKED: {item['value']} tried {self._host} and did not get in. {who} had warned us", GREEN)
+        else:
+            say(f"SEEN: {item['value']}, whom {who} warned about, is on {self._host}: {line}", RED)
+
+    def _send_sightings(self) -> None:
+        """Tell the organisation that warned us. The backend signs it and publishes it through BCBCTI."""
+        with self._state.lock:
+            waiting = dict(self._sightings)
+        for stix_id, (line, action, seen_at) in waiting.items():
+            item = self._warnings.items.get(stix_id)
+            if item is None:  # withdrawn meanwhile
+                with self._state.lock:
+                    self._sightings.pop(stix_id, None)
+                continue
+            body = {
+                "orgId": self._org, "hostname": self._host, "stixId": stix_id,
+                "line": line[:8000], "action": action, "seenAt": seen_at,
+            }
+            try:
+                answer = self._backend.sighting(body)
+            except Unreachable as exc:
+                self._connection(str(exc))
+                return  # kept, and tried again in a few seconds
+            except Refused as exc:
+                say(f"The backend did not take the sighting of {item['value']}: {exc}", YELLOW)
+                answer = {"new": False}
+            with self._state.lock:
+                self._sightings.pop(stix_id, None)
+                self._warnings.sighted.add(stix_id)
+                self._warnings.save()
+            if answer.get("new"):
+                say(f"SIGHTING reported: {item['value']} {action} on {self._host}. {org_name(item.get('sharedBy'))} learns that its warning helped", GREEN)
+
 
 def seconds_since(at: str | None) -> float:
     try:
@@ -660,6 +776,11 @@ def main() -> None:
     outbox = Outbox(HERE / (f"outbox-dry-run-{host}" if args.dry_run else f"outbox-{host}"))
     backend = DryRun() if args.dry_run else Backend(config["api"], config["token"])
     pid_file = None if args.dry_run else HERE / f"state.{host}.pid"
+    warnings = None
+    if config.get("blocklist"):
+        threats_file = None if args.dry_run else HERE / f"state.{host}.threats.json"
+        warnings = Warnings(threats_file, (base / config["blocklist"]).resolve(), host)
+        warnings.write_blocklist()  # what is on disk still protects, before the network answers
 
     say(f"Witness agent on {host} for {org_id}, watching {', '.join(file.name for file in files)}")
     rule_ids = [rule.id for rule in rules.all_rules()] + ([CONFIG_CHANGE] if any(f.kind == "file" for f in files) else [])
@@ -668,7 +789,10 @@ def main() -> None:
         say(f"Continuing {state.incident_id}")
     if len(outbox):
         say(f"{len(outbox)} seal(s) from last time still to send")
-    agent = Agent(host, state, outbox, backend, config["pollSeconds"], org_id, checkpoint_s, pid_file)
+    if warnings:
+        known = len(warnings.items)
+        say(f"Listening for warnings from the other organisations. {known} known, block list in {warnings.blocklist.name}")
+    agent = Agent(host, state, outbox, backend, config["pollSeconds"], org_id, checkpoint_s, pid_file, warnings)
     try:
         agent.run()
     except KeyboardInterrupt:

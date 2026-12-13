@@ -1,0 +1,12 @@
+{
+  "api": "http://localhost:8000",
+  "token": "change-me",
+  "orgId": "lumen",
+  "hostname": "clinic01",
+  "watchDir": "../demo/server/clinic01/var/log",
+  "sourceDir": "/var/log",
+  "files": ["auth.log", "syslog"],
+  "blocklist": "../demo/server/clinic01/etc/witness-blocklist",
+  "pollSeconds": 0.5,
+  "checkpointSeconds": 3
+}

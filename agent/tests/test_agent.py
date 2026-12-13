@@ -8,6 +8,7 @@ import pytest
 import rules
 import witness_agent
 from backend_client import Refused, Unreachable
+from threats import Warnings, action_of, pattern
 from witness_agent import Agent, Outbox, State, WatchedFile
 
 IP = "185.220.101.7"
@@ -57,6 +58,7 @@ class FakeBackend:
         self.seals, self.reports, self.drifts, self.checkpoints = [], [], [], []
         self.gone: set[str] = set()
         self.last = {"seq": None, "at": None, "files": []}
+        self.warnings, self.sightings = [], []
 
     def _check(self, incident_id):
         if not self.up:
@@ -85,6 +87,16 @@ class FakeBackend:
     def last_checkpoint(self, org_id, hostname):
         self._check(None)
         return self.last
+
+    def threats(self, org_id):
+        self._check(None)
+        return list(self.warnings)
+
+    def sighting(self, body):
+        self._check(None)
+        new = all(seen["stixId"] != body["stixId"] for seen in self.sightings)
+        self.sightings.append(body)
+        return {"stixId": body["stixId"], "new": new}
 
 
 class Server:
@@ -406,3 +418,101 @@ def test_the_recorder_checks_whole_files_not_just_their_start(guarded):
     body = guarded.backend.checkpoints[-1]
     assert intact(body)["sshd_config"] is False
     assert {file["source"].split("/")[-1]: file["kind"] for file in body["files"]}["sshd_config"] == "file"
+
+
+# --- Warnings from the other organisations ---------------------------------
+
+WARNED_IP = {"stixId": "indicator--1", "kind": "ip", "value": IP, "name": "x", "sharedBy": "northpeak",
+             "sharedAt": "", "tarId": "urn:tar:eip155.31337:0xd788"}
+WARNED_USER = {**WARNED_IP, "stixId": "indicator--2", "kind": "user", "value": "backdoor"}
+BLOCKED = f"Dec 13 09:20:01 clinic01 kernel: [UFW BLOCK] IN=eth0 OUT= SRC={IP} DST=10.1.0.5 PROTO=TCP DPT=22"
+
+
+@pytest.mark.parametrize("value, line, found", [
+    ("10.0.0.5", "Accepted password for x from 10.0.0.5 port 1", True),
+    ("10.0.0.5", "Accepted password for x from 10.0.0.50 port 1", False),
+    ("10.0.0.5", "Accepted password for x from 110.0.0.5 port 1", False),
+    ("10.0.0.5", "Connection closed by 10.0.0.5.", True),
+    ("10.0.0.5", "SRC=10.0.0.5 DST=10.1.0.5", True),
+    ("backdoor", "new user: name=backdoor, UID=1004", True),
+    ("backdoor", "new user: name=backdoor2, UID=1005", False),
+    ("backdoor", "new user: name=xbackdoor, UID=1005", False),
+])
+def test_only_whole_values_count(value, line, found):
+    assert bool(pattern(value).search(line)) is found
+
+
+def test_a_firewall_line_counts_as_blocked():
+    assert action_of(BLOCKED) == "blocked"
+    assert action_of(LOGIN) == "seen"
+
+
+@pytest.fixture
+def clinic(tmp_path, monkeypatch):
+    server = make_server(tmp_path, monkeypatch)
+    monkeypatch.setattr(witness_agent, "THREATS_S", 0)
+    server.blocklist = tmp_path / "etc" / "witness-blocklist"
+    server.warnings = Warnings(tmp_path / "threats.json", server.blocklist, "clinic01")
+    server.agent._warnings = server.warnings
+    return server
+
+
+def blocked(server):
+    return [line.split()[0] for line in server.blocklist.read_text().splitlines() if not line.startswith("#")]
+
+
+def test_a_warning_puts_addresses_on_the_block_list_and_a_withdrawal_takes_them_off(clinic, capsys):
+    clinic.backend.warnings = [WARNED_IP, WARNED_USER]
+    clinic.agent._listen()
+    assert blocked(clinic) == [IP]  # a user name is watched for, but it is not an address
+    out = capsys.readouterr().out
+    assert f"WARNING from NorthPeak IT: {IP}. Registered as urn:tar:…d788" in out
+    assert f"Looked back through auth.log and syslog: {IP} was never here" in out
+    clinic.backend.warnings = [WARNED_USER]
+    clinic.agent._listen()
+    assert blocked(clinic) == []
+    assert f"The warning about {IP} was withdrawn" in capsys.readouterr().out
+
+
+def test_looking_back_finds_the_attacker_and_reports_it_once(clinic, capsys):
+    clinic.append(LOGIN)  # before anybody warned
+    clinic.backend.warnings = [WARNED_IP]
+    clinic.agent._listen()
+    clinic.agent._listen()
+    [sighting] = clinic.backend.sightings
+    assert sighting["stixId"] == "indicator--1" and sighting["action"] == "seen" and sighting["line"] == LOGIN
+    assert sighting["orgId"] == "northpeak" and sighting["hostname"] == "srv01"
+    assert "LOOKED BACK" in capsys.readouterr().out
+
+
+def test_an_attacker_who_bounces_off_is_reported_as_blocked_once(clinic):
+    clinic.backend.warnings = [WARNED_IP]
+    clinic.agent._listen()
+    clinic.append(BLOCKED, name="syslog")
+    clinic.append(BLOCKED, name="syslog")
+    clinic.agent._listen()
+    assert [(s["action"], s["line"]) for s in clinic.backend.sightings] == [("blocked", BLOCKED)]
+
+
+def test_without_the_network_the_list_on_disk_still_protects(clinic):
+    clinic.backend.warnings = [WARNED_IP]
+    clinic.agent._listen()
+    clinic.backend.up = False
+    clinic.agent._listen()
+    assert blocked(clinic) == [IP]
+    again = Warnings(clinic.folder / "threats.json", clinic.blocklist, "clinic01")  # after a restart
+    assert list(again.items) == ["indicator--1"]
+    clinic.append(BLOCKED, name="syslog")
+    clinic.agent._listen()
+    assert clinic.backend.sightings == []  # kept until the backend is back
+    clinic.backend.up = True
+    clinic.agent._listen()
+    assert [s["action"] for s in clinic.backend.sightings] == ["blocked"]
+
+
+def test_a_deleted_block_list_is_written_again(clinic):
+    clinic.backend.warnings = [WARNED_IP]
+    clinic.agent._listen()
+    clinic.blocklist.unlink()
+    clinic.agent._listen()
+    assert blocked(clinic) == [IP]
