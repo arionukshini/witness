@@ -1,6 +1,7 @@
 import {
   ArrowRightLeft,
   Download,
+  EyeOff,
   ExternalLink,
   FilePlus,
   Lock,
@@ -17,6 +18,7 @@ import { Button, Dialog, inputStyle, OrgName, Problem } from "../components/ui";
 import { fileSize } from "../lib/format";
 import { ORG_IDS, useSession } from "../lib/session";
 import { useAction } from "../lib/useAction";
+import { RedactedCopy } from "./Redact";
 import { WarnOthers } from "./Share";
 
 interface Props {
@@ -28,7 +30,7 @@ interface Props {
 export function Actions({ incident, onChange }: Props) {
   const { acting, nameOf } = useSession();
   const download = useAction();
-  const [open, setOpen] = useState<"handover" | "evidence" | "note" | "close" | "share" | null>(null);
+  const [open, setOpen] = useState<"handover" | "evidence" | "note" | "close" | "share" | "redact" | null>(null);
   const closed = incident.status === "closed";
   const inControl = !closed && incident.holder === acting && !incident.pendingHandover;
   const dialog = { incident, onChange, onClose: () => setOpen(null) };
@@ -52,6 +54,9 @@ export function Actions({ incident, onChange }: Props) {
             </Button>
             <Button onClick={() => setOpen("share")} disabled={incident.evidence.length === 0}>
               <Siren className="size-4" aria-hidden /> Warn the others
+            </Button>
+            <Button onClick={() => setOpen("redact")} disabled={incident.evidence.length === 0}>
+              <EyeOff className="size-4" aria-hidden /> Copy without private data
             </Button>
           </>
         )}
@@ -87,6 +92,7 @@ export function Actions({ incident, onChange }: Props) {
       {open === "note" && <AddNote {...dialog} />}
       {open === "close" && <CloseIncident {...dialog} />}
       {open === "share" && <WarnOthers {...dialog} />}
+      {open === "redact" && <RedactedCopy {...dialog} />}
     </>
   );
 }
