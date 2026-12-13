@@ -385,6 +385,60 @@ h3 {
   color: var(--muted);
 }
 
+#documents {
+  margin-top: 32px;
+}
+.document {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.document + .document {
+  margin-top: 20px;
+}
+.document-head {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  color: var(--state);
+  font-weight: 600;
+}
+.not-shown {
+  padding: 14px 18px;
+  color: var(--muted);
+}
+.lines {
+  max-height: 560px;
+  overflow: auto;
+  padding: 10px 0;
+  font: 13px/1.7 var(--mono);
+  counter-reset: line;
+  list-style: none;
+}
+.lines li {
+  padding: 0 18px 0 64px;
+  position: relative;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.lines li::before {
+  counter-increment: line;
+  content: counter(line);
+  position: absolute;
+  left: 0;
+  width: 48px;
+  text-align: right;
+  color: #5b5e64;
+}
+.lines .bar {
+  display: inline-block;
+  width: 34ch;
+  border-radius: 3px;
+  background: #000;
+  color: #000;
+  user-select: none;
+}
+
 @media (max-width: 900px) {
   header,
   main {
@@ -397,4 +451,59 @@ h3 {
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+
+#documents {
+  margin-top: 32px;
+}
+.document {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.document + .document {
+  margin-top: 20px;
+}
+.document-head {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  color: var(--state);
+  font-weight: 600;
+}
+.not-shown {
+  padding: 14px 18px;
+  color: var(--muted);
+}
+.lines {
+  max-height: 560px;
+  overflow: auto;
+  padding: 10px 0;
+  font: 13px/1.7 var(--mono);
+  counter-reset: line;
+  list-style: none;
+}
+.lines li {
+  padding: 0 18px 0 64px;
+  position: relative;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.lines li::before {
+  counter-increment: line;
+  content: counter(line);
+  position: absolute;
+  left: 0;
+  width: 48px;
+  text-align: right;
+  color: #5b5e64;
+}
+.lines .bar {
+  display: inline-block;
+  width: 34ch;
+  border-radius: 3px;
+  background: #000;
+  color: #000;
+  user-select: none;
 }

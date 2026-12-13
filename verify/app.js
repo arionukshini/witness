@@ -3,6 +3,7 @@
 import { ChainNode } from "./chain.js";
 import { verifyPackage } from "./checks.js";
 import { PackageError, readPackage } from "./package.js";
+import { verifyRedacted } from "./redacted.js";
 
 const $ = (id) => document.getElementById(id);
 const MARKS = { ok: "✓", warn: "!", fail: "✕", skip: "–" };
@@ -59,7 +60,7 @@ async function verify() {
   $("again").disabled = true;
   $("node-notice").hidden = true;
   try {
-    const result = await verifyPackage(current, node);
+    const result = current.kind === "redacted" ? await verifyRedacted(current, node) : await verifyPackage(current, node);
     if (mine === run) show(result, node);
   } catch (error) {
     console.error(error);
@@ -96,7 +97,7 @@ for (const type of ["dragenter", "dragover", "dragleave", "drop"]) {
 
 // --- Output -----------------------------------------------------------------
 
-function show({ verdict, state, reason, groups, timeline }, node) {
+function show({ verdict, state, reason, groups, timeline = [], documents = [] }, node) {
   $("drop").hidden = true;
   $("result").hidden = false;
   $("error").hidden = true;
@@ -107,7 +108,24 @@ function show({ verdict, state, reason, groups, timeline }, node) {
   $("again").textContent = "Verify again";
   $("checks").replaceChildren(...groups.map(drawGroup));
   $("timeline").replaceChildren(...timeline.map(drawEvent));
+  $("timeline-title").hidden = !timeline.length;
+  $("documents").hidden = !documents.length;
+  $("documents").replaceChildren(...documents.map(drawDocument));
   $("facts").replaceChildren(...drawFacts());
+}
+
+/** A redacted file: proven lines as text, hidden lines as bars of one length, so their length tells nothing. */
+function drawDocument({ name, good, problems, lines }) {
+  const head = element("p", { className: "document-head", text: good ?? `${name}: ${problems[0]}` });
+  if (!lines) {
+    return element("article", { className: "document fail" }, head, element("p", { className: "not-shown", text: "The text is not shown, because it is not proven." }));
+  }
+  const rows = lines.map((line, index) =>
+    line.hidden
+      ? element("li", { className: "hidden-line", title: `Line ${index + 1} was hidden` }, element("span", { className: "bar", text: "hidden", ariaLabel: "hidden line" }))
+      : element("li", { text: line.text }),
+  );
+  return element("article", { className: "document ok" }, head, element("ol", { className: "lines" }, ...rows));
 }
 
 const drawGroup = ({ title, checks }) =>
@@ -148,7 +166,7 @@ function drawEvent(event, index, all) {
     "li",
     { className: event.state },
     element("p", { className: "label", text: event.label }),
-    element("p", { className: "meta", text: `${event.who} · ${when} · version\u00a0${event.version}` }),
+    element("p", { className: "meta", text: `${event.who} · ${when} · version ${event.version}` }),
     element("p", { className: "summary", text: event.summary }),
     event.files.length ? element("p", { className: "meta", text: `Added ${event.files.join(", ")}` }) : null,
     event.state === "fail" ? element("p", { className: "altered", text: "This record is not the one that was anchored and signed" }) : null,
@@ -161,6 +179,16 @@ function drawFacts() {
   const fact = (label, value, advice, className = "") => [
     element("div", {}, element("dt", { text: label }), element("dd", { text: value, className }), advice && element("dd", { text: advice, className: "advice" })),
   ];
+  if (current.kind === "redacted") {
+    return [
+      ...fact("File", name),
+      ...fact("Incident", String(manifest.incidentId)),
+      ...fact("Made for", String(manifest.recipient ?? "")),
+      ...fact("Why lines are hidden", String(manifest.reason ?? "")),
+      ...fact("Line seal TAR id", String(manifest.seal.tarId), "Compare it with the one you were told, by another route than this file.", "hash"),
+      ...fact("SHA-256 of this copy", sha256, null, "hash"),
+    ];
+  }
   return [
     ...fact("File", name),
     ...fact("Incident", manifest.incident.incidentId),

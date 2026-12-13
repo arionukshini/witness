@@ -1,4 +1,4 @@
-// The eight checks. They believe nothing the package says about itself:
+// The checks of an evidence package. They believe nothing the package says about itself:
 // every hash is computed here and compared with the blockchain.
 
 import { ChainError, splitTarId } from "./chain.js";
@@ -11,34 +11,44 @@ export const EVENT_LABELS = {
   HANDOVER_OFFERED: "Hand-off offered",
   HANDOVER_ACCEPTED: "Hand-off accepted",
   CLOSED: "Incident closed",
+  SILENCE: "Recording stopped",
+  SHARED: "Others warned",
+  REDACTED: "Redacted copy made",
+  REPORTED: "Reported to the authority",
 };
 
-// If several checks fail, the first of these explains the verdict
-const EXPLAINS_BEST = ["network", "files", "anchored", "custody", "signatures", "keys", "handoffs", "hidden"];
+const STAGES = { early_warning: "early warning", notification: "notification", final_report: "final report" };
 
-const same = (a, b) => typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
-const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-const clock = (iso) => `${String(iso).slice(11, 19)} UTC`;
+// If several checks fail, the first of these explains the verdict
+const EXPLAINS_BEST = ["network", "files", "anchored", "custody", "signatures", "keys", "recorder", "reports", "handoffs", "hidden"];
+
+export const same = (a, b) => typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
+export const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+export const clock = (iso) => `${String(iso).slice(11, 19)} UTC`;
+const seconds = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 1000);
 
 /** A check is one line: ok, warn, fail or skip. `details` back it up. */
-const result = (state, text, details = []) => ({ state, text, details });
+export const result = (state, text, details = []) => ({ state, text, details });
 
 /** All problems of one check as a single line, or the good news. */
-function summarise(problems, good, details = []) {
+export function summarise(problems, good, details = []) {
   if (!problems.length) return result("ok", good, details);
   const [first, ...rest] = problems;
   return result("fail", first, [...rest.map((text) => ({ state: "fail", text })), ...details]);
 }
 
-export async function verifyPackage({ manifest, files }, node) {
+export async function verifyPackage({ manifest, files, reports = new Map() }, node) {
   const { tarId } = manifest.incident;
   const records = await readRecords(manifest.incident.versions);
   const organisations = new Map(manifest.organizations.map((org) => [org.orgId, org]));
   const nameOf = (orgId) => organisations.get(orgId)?.data?.name ?? orgId ?? "somebody";
-  const context = { tarId, records, organisations, nameOf, node, manifest, files };
+  const recorder = Array.isArray(manifest.recorder) ? manifest.recorder : [];
+  const context = { tarId, records, organisations, nameOf, node, manifest, files, reports, recorder };
+  const otherTars = [...manifest.organizations.map((org) => org.tarId), ...recorder.map((entry) => entry.tarId)];
 
-  const checks = { network: await checkNetwork(context) };
-  if (checks.network.state === "ok") {
+  const checks = { network: await checkNetwork({ tarIds: [tarId, ...otherTars], node }) };
+  const online = checks.network.state === "ok";
+  if (online) {
     const anchors = await readAnchors(context);
     checks.anchored = checkAnchored(context, anchors);
     checks.hidden = checkNothingHidden(context, anchors);
@@ -51,6 +61,8 @@ export async function verifyPackage({ manifest, files }, node) {
   checks.signatures = await checkSignatures(context);
   checks.handoffs = checkHandoffs(context); // needs the signatures
   checks.files = await checkFiles(context);
+  checks.recorder = await checkRecorder(context, online);
+  checks.reports = await checkReports(context);
 
   return {
     ...verdict(checks, context),
@@ -59,7 +71,9 @@ export async function verifyPackage({ manifest, files }, node) {
       { title: "Anchoring", checks: [checks.anchored, checks.hidden] },
       { title: "Chain of custody", checks: [checks.custody, checks.handoffs] },
       { title: "Signatures", checks: [checks.signatures, checks.keys] },
+      { title: "Before the attack", checks: [checks.recorder] },
       { title: "Files", checks: [checks.files] },
+      { title: "Reports to the authorities", checks: [checks.reports] },
     ],
     timeline: timeline(context),
   };
@@ -81,9 +95,9 @@ async function readRecords(versions) {
 
 // 1. Network -----------------------------------------------------------------
 
-async function checkNetwork({ tarId, manifest, node }) {
+export async function checkNetwork({ tarIds, node }) {
   try {
-    const wanted = new Set([tarId, ...manifest.organizations.map((org) => org.tarId)].map((id) => splitTarId(id).chainId));
+    const wanted = new Set(tarIds.map((id) => splitTarId(id).chainId));
     const found = await node.chainId();
     if (wanted.size === 1 && wanted.has(found)) return result("ok", `Connected to chain ${found}, where this package was anchored`);
     return result("fail", `Wrong blockchain: this package belongs to chain ${[...wanted].join(" and ")}, but ${node.url} is chain ${found}`);
@@ -202,7 +216,7 @@ export async function supportsEd25519() {
   }
 }
 
-async function signatureIsValid({ signature, ...signed }, publicKey) {
+export async function signatureIsValid({ signature, ...signed }, publicKey) {
   try {
     const key = await crypto.subtle.importKey("raw", fromBase64(publicKey), { name: "Ed25519" }, false, ["verify"]);
     return await crypto.subtle.verify({ name: "Ed25519" }, key, fromBase64(signature.value), utf8(canonicalize(signed)));
@@ -232,7 +246,7 @@ async function checkSignatures({ records, organisations, nameOf }) {
   return summarise(problems, `Every event is signed by the organisation that acted (${who})`);
 }
 
-async function checkKeys({ records, organisations, manifest, nameOf, node }) {
+export async function checkKeys({ records, organisations, manifest, nameOf, node }) {
   const problems = [];
   const details = [];
   if (organisations.size !== manifest.organizations.length) problems.push("The package lists an organisation twice");
@@ -284,6 +298,120 @@ async function checkFiles({ records, manifest, files, nameOf, tarId }) {
   const count = expected.size;
   if (!count && !problems.length) return result("ok", "No evidence files have been registered yet");
   return summarise(problems, count === 1 ? "The file is exactly what was sealed" : `All ${count} files are exactly what was sealed`, details);
+}
+
+// 9. The recorder agrees -----------------------------------------------------------
+
+/** The files that a version registered for the first time: what that seal copied. */
+function sealedIn(records, version) {
+  const before = new Set(records.filter((record) => record.version < version).flatMap(({ data }) => (data.evidence ?? []).map((item) => item.evidenceId)));
+  const record = records.find((candidate) => candidate.version === version);
+  return (record?.data.evidence ?? []).filter((item) => !before.has(item.evidenceId));
+}
+
+async function checkRecorder({ records, recorder, organisations, manifest, files, nameOf, node }, online) {
+  const named = records.filter(({ data }) => data.recorder);
+  if (!recorder.length && !named.length) return result("skip", "This package holds no recorder checkpoints");
+  if (!online) return result("skip", "Not checked, because the blockchain could not be asked");
+  const problems = [];
+  const warnings = [];
+  const details = [];
+  const paths = new Map(manifest.files.map((file) => [file.evidenceId, file.path]));
+  const host = (entry) => entry.data?.hostname ?? entry.hostId ?? "the server";
+
+  for (const entry of recorder) {
+    const label = `Checkpoint ${entry.version} of ${host(entry)}`;
+    let computed = null;
+    let chain = null;
+    try {
+      computed = await checksum(entry.data ?? {});
+      chain = await node.checksum(entry.tarId, entry.version);
+    } catch (error) {
+      if (!(error instanceof ChainError) && computed) throw error;
+    }
+    if (!same(computed, chain)) {
+      problems.push(`${label} is not the one anchored on the blockchain`);
+      details.push({ state: "fail", text: label, compare: { here: computed, chain }, note: entry.tarId });
+      continue;
+    }
+    const signer = entry.data.signature?.orgId;
+    const org = organisations.get(signer);
+    if (!org || signer !== entry.data.actor?.orgId || !(await signatureIsValid(entry.data, org.data?.publicKey))) {
+      problems.push(`${label} is not validly signed by the organisation that runs the server`);
+      continue;
+    }
+    const by = records.find(({ data }) => data.recorder && data.recorder.tarId === entry.tarId && data.recorder.seq === entry.version && same(data.recorder.checksum, computed));
+    if (!by) {
+      problems.push(`${label} is in the package, but no custody record names it`);
+      continue;
+    }
+    const sealed = sealedIn(records, by.version);
+    for (const file of entry.data.files ?? []) {
+      if (file.kind === "file") continue; // a configuration may change: that is what gets it sealed
+      const item = sealed.find((candidate) => candidate.source === file.source);
+      if (!item) continue; // this seal did not copy that log
+      const content = files.get(paths.get(item.evidenceId));
+      if (!content) continue; // the file check reports it as missing
+      const between = `between the checkpoint at ${clock(entry.data.at)} and the seal at ${clock(by.data.at)} (version ${by.version})`;
+      const fits = content.length >= file.size && (await sha256Hex(content.subarray(0, file.size))) === file.sha256;
+      if (fits) {
+        const later = seconds(entry.data.at, by.data.at);
+        details.push({ state: "ok", text: `Nobody rewrote ${item.name} between the checkpoint at ${clock(entry.data.at)} and the seal ${Number.isFinite(later) ? `${later} s later` : `at ${clock(by.data.at)}`}`, note: file.source });
+      } else {
+        problems.push(`${item.name} was rewritten ${between}`);
+        details.push({ state: "fail", text: `${item.name} was rewritten ${between}`, note: file.source });
+      }
+    }
+  }
+  for (const { version, data } of named) {
+    const included = recorder.some((entry) => entry.tarId === data.recorder.tarId && entry.version === data.recorder.seq);
+    if (!included) warnings.push(`Version ${version} names checkpoint ${data.recorder.seq} of ${data.recorder.hostId}, which is not in this package`);
+  }
+  if (problems.length) return summarise(problems, "", details);
+  if (warnings.length) return result("warn", warnings[0], details);
+  const proven = details.filter((detail) => detail.state === "ok");
+  if (!proven.length) return result("ok", `${plural(recorder.length, "checkpoint")} anchored and signed by ${nameOf(recorder[0]?.data?.actor?.orgId)}`);
+  if (proven.length === 1) return result("ok", proven[0].text, details);
+  return result("ok", "Nobody rewrote a log between the last checkpoint and the seal that followed it", details);
+}
+
+// 10. Reports are the ones on record -------------------------------------------------
+
+async function checkReports({ records, manifest, reports }) {
+  const listed = Array.isArray(manifest.reports) ? manifest.reports : [];
+  const filed = records.filter(({ data }) => data.event === "REPORTED");
+  if (!listed.length && !filed.length && !reports.size) return result("skip", "No reports to the authorities in this package");
+  const problems = [];
+  const warnings = [];
+  const details = [];
+  for (const { stage, seq, path } of listed) {
+    const record = records.find(({ version }) => version === seq);
+    const report = record?.data.event === "REPORTED" ? record.data.report : null;
+    const title = STAGES[report?.stage ?? stage] ?? stage;
+    if (!report) {
+      problems.push(`The package names a report at version ${seq}, but that event is not a report`);
+      continue;
+    }
+    const content = reports.get(path);
+    const here = content ? await sha256Hex(content) : null;
+    const timing = report.onTime ? "filed on time" : "filed late";
+    if (!content) problems.push(`The ${title} (version ${seq}) is missing from the package`);
+    else if (here !== report.documentSha256) problems.push(`The ${title} to ${report.recipient} is not the one on record at version ${seq}. It was changed afterwards`);
+    details.push({
+      state: here === report.documentSha256 ? "ok" : "fail",
+      text: `The ${title} to ${report.recipient}, version ${seq}, ${timing}${report.dueAt ? ` (due ${clock(report.dueAt)} on ${String(report.dueAt).slice(0, 10)})` : ""}`,
+      compare: { here, sealed: report.documentSha256 },
+    });
+  }
+  const named = new Set(listed.map(({ path }) => path));
+  for (const path of reports.keys()) if (!named.has(path)) problems.push(`${path.split("/").pop()} is in the package, but no custody record names it`);
+  for (const { version, data } of filed) {
+    if (!listed.some(({ seq }) => seq === version)) warnings.push(`The ${STAGES[data.report?.stage] ?? "report"} of version ${version} is not in this package`);
+  }
+  if (problems.length) return summarise(problems, "", details);
+  if (warnings.length) return result("warn", warnings[0], details);
+  if (details.length === 1) return result("ok", `${details[0].text}: exactly the report on record`, details);
+  return result("ok", `All ${listed.length} reports are exactly the ones on record`, details);
 }
 
 // Result ------------------------------------------------------------------------------

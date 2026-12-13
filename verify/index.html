@@ -32,8 +32,8 @@
       <section class="drop" id="drop">
         <h1>Is this evidence what they say it is?</h1>
         <p>
-          Drop an evidence package here. Your browser hashes every file and record itself and compares the results with
-          the blockchain.
+          Drop an evidence package or a redacted copy here. Your browser hashes every file and record itself and
+          compares the results with the blockchain.
         </p>
         <label class="button" for="file">Choose a package</label>
         <input id="file" type="file" accept=".zip,application/zip" />
@@ -50,10 +50,11 @@
           </div>
           <label class="button quiet" for="file">Check another package</label>
         </div>
+        <section id="documents" hidden></section>
         <div class="columns">
           <div id="checks"></div>
           <aside>
-            <h3>Who held it, and when</h3>
+            <h3 id="timeline-title">Who held it, and when</h3>
             <ol id="timeline"></ol>
             <h3>This package</h3>
             <dl id="facts"></dl>
