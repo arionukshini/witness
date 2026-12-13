@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../api/client";
+import { Servers } from "../dashboard/Servers";
 import type { CustodyEvent, IncidentSummary } from "../api/types";
 import { Button, Dialog, inputStyle, OrgName, Problem } from "../components/ui";
 import { ago, clock } from "../lib/format";
@@ -51,21 +52,28 @@ export function Dashboard() {
         </Button>
       </div>
 
-      {!incidents && !error && <p className="text-muted">Loading…</p>}
-      {!incidents && error && error.code !== "unreachable" && <Problem>{error.message}</Problem>}
-      {incidents?.length === 0 && (
-        <div className="rounded-2xl border border-line px-8 py-20 text-center">
-          <p className="text-xl font-medium">No incidents</p>
-          <p className="mx-auto mt-2 max-w-lg text-muted">
-            When the agent detects an attack, it seals the logs at once and the incident appears here.
-          </p>
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+        <div>
+          {!incidents && !error && <p className="text-muted">Loading…</p>}
+          {!incidents && error && error.code !== "unreachable" && <Problem>{error.message}</Problem>}
+          {incidents?.length === 0 && (
+            <div className="rounded-2xl border border-line px-8 py-20 text-center">
+              <p className="text-xl font-medium">No incidents</p>
+              <p className="mx-auto mt-2 max-w-lg text-muted">
+                When the agent detects an attack, it seals the logs at once and the incident appears here.
+              </p>
+            </div>
+          )}
+          <ul className="grid grid-cols-1 gap-4">
+            {incidents?.map((incident) => (
+              <IncidentCard key={incident.incidentId} incident={incident} />
+            ))}
+          </ul>
         </div>
-      )}
-      <ul className="grid grid-cols-1 gap-4">
-        {incidents?.map((incident) => (
-          <IncidentCard key={incident.incidentId} incident={incident} />
-        ))}
-      </ul>
+        <div className="grid grid-cols-1 gap-6">
+          <Servers />
+        </div>
+      </div>
       {opening && <OpenIncident onClose={() => setOpening(false)} />}
     </>
   );
@@ -138,7 +146,14 @@ function OpenIncident({ onClose }: { onClose: () => void }) {
       <form onSubmit={submit} className="grid gap-5">
         <label className="grid gap-2">
           What happened?
-          <input name="title" required maxLength={200} pattern=".*\S.*" className={inputStyle} placeholder="Suspicious email opened at reception" />
+          <input
+            name="title"
+            required
+            maxLength={200}
+            pattern=".*\S.*"
+            className={inputStyle}
+            placeholder="Suspicious email opened at reception"
+          />
         </label>
         <label className="grid gap-2">
           Details, if you have any
