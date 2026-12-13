@@ -53,8 +53,9 @@ services:
   ethereum:
     image: ghcr.io/foundry-rs/foundry:v1.5.1
     entrypoint: ["anvil"]
-    # Saves every 5 seconds, so a crash cannot leave the chain behind the Registry
-    command: ["--host", "0.0.0.0", "--state", "/state/anvil.json", "--state-interval", "5", "--preserve-historical-states"]
+    # Saves every 5 seconds, so a crash cannot leave the chain behind the Registry.
+    # --prune-history: with the state of every old block, this file reached 464 MB after 40 minutes of checkpoints
+    command: ["--host", "0.0.0.0", "--state", "/state/anvil.json", "--state-interval", "5", "--prune-history", "64"]
     # Anvil also saves on shutdown, so give it time to finish
     stop_grace_period: 30s
     user: root

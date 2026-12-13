@@ -102,7 +102,7 @@ def serve(registry: Path, anvil: Path) -> int:
     try:
         chain = subprocess.Popen([
             anvil, "--quiet", "--host", "127.0.0.1",
-            "--state", STATE / "anvil.json", "--state-interval", "5", "--preserve-historical-states",
+            "--state", STATE / "anvil.json", "--state-interval", "5", "--prune-history", "64",
         ])
         processes.append(chain)
         wait_for("http://127.0.0.1:8545", chain, b'{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}')

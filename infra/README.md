@@ -62,6 +62,17 @@ Measured on 13 December 2026, with somebody else writing to the Registry all the
 
 If the computer goes down while Anvil saves its state, the file can be empty afterwards, and Anvil refuses to start. `start.py` says so. The only way out is the reset above. A public chain does not have this problem.
 
+## How much the chain keeps
+
+Anvil saves everything to one file every 5 seconds. It keeps only the last 64 block states (`--prune-history 64`), because Witness always reads the latest one, and the contracts hold the checksum of every version anyway. Measured on 13 December 2026:
+
+| | Every block state kept | The last 64 |
+|---|---|---|
+| File | 464 MB after 1,200 versions | 13 MB after 2,600 |
+| Memory | 3.1 GB | 140 MB |
+
+With the first setting, two agents filled the disk of one of our computers in 40 minutes, and Docker stopped writing. If you started Witness before this change, pull, then run the reset above once. Docker Desktop on Windows does not give the space back by itself: with Docker stopped, its `docker_data.vhdx` has to be compacted, for example with `diskpart`. Ours went from 43 GB to 5 GB.
+
 ## Without Docker
 
 Without Docker there is no BCBCTI, so sharing warnings does not work. Everything else does.
