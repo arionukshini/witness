@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, ApiError } from "../api/client";
 import type { EvidenceLines, IncidentDetail } from "../api/types";
@@ -23,6 +23,7 @@ export function RedactedCopy({ incident, onChange, onClose }: Props) {
   const [recipient, setRecipient] = useState("Insurer");
   const [reason, setReason] = useState("Patient data");
   const { busy, problem, run } = useAction();
+  const list = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
     setLines(null);
@@ -36,6 +37,12 @@ export function RedactedCopy({ incident, onChange, onClose }: Props) {
       })
       .catch((error) => setLoadProblem(error instanceof ApiError ? error.message : "The lines could not be loaded."));
   }, [incident.incidentId, evidenceId]);
+
+  // Show where the first private line is, so nobody has to scroll for it
+  useEffect(() => {
+    const first = list.current?.querySelector<HTMLElement>("[data-hidden]");
+    if (first && list.current) list.current.scrollTop = first.offsetTop - 60;
+  }, [lines]);
 
   const suggested = useMemo(() => lines?.lines.filter((line) => line.personal).length ?? 0, [lines]);
 
@@ -100,11 +107,14 @@ export function RedactedCopy({ incident, onChange, onClose }: Props) {
               {hidden.size} of {lines.lines.length} lines hidden
               {suggested > 0 && <>, {suggested} of them because they look like private data</>}. Click a line to hide or show it.
             </p>
-            <ol className="max-h-[46vh] overflow-auto rounded-xl bg-page py-2 font-mono text-[13.5px] leading-6">
+            <ol
+              ref={list}
+              className="relative max-h-[46vh] overflow-auto rounded-xl bg-page py-2 font-mono text-[13.5px] leading-6"
+            >
               {lines.lines.map((line) => {
                 const off = hidden.has(line.n);
                 return (
-                  <li key={line.n}>
+                  <li key={line.n} data-hidden={line.personal ? "" : undefined}>
                     <label className="flex cursor-pointer gap-3 px-3 hover:bg-white/4">
                       <input type="checkbox" className="sr-only" checked={off} onChange={() => toggle(line.n)} />
                       <span className="w-9 shrink-0 text-right text-muted select-none">{line.n}</span>
