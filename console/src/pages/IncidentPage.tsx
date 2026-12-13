@@ -9,6 +9,7 @@ import { Actions } from "../incident/Actions";
 import { ChainCheck } from "../incident/ChainCheck";
 import { Evidence } from "../incident/Evidence";
 import { HandoverBanner } from "../incident/HandoverBanner";
+import { Reports } from "../incident/Reports";
 import { Timeline } from "../incident/Timeline";
 import { hostName, sealFacts, shortTar } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -92,6 +93,7 @@ export function IncidentPage({ id }: { id: string }) {
           {/* A new event makes the last answer old, so the check starts over */}
           <ChainCheck key={incident.versions.length} incidentId={id} />
           <Evidence incident={incident} />
+          <Reports incident={incident} onChange={update} />
         </div>
       </div>
     </>
