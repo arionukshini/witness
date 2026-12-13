@@ -53,6 +53,7 @@ function Status() {
         <>
           <Service name="Registry" up={health.registry === "ok"} />
           <Service name="Chain" up={health.chain === "ok"} />
+          {health.exchange && <Service name="BCBCTI" up={health.exchange === "ok"} />}
           <li>{health.network === "local" ? "local chain" : health.network}</li>
         </>
       )}

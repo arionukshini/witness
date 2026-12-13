@@ -23,6 +23,7 @@ export type CustodyEvent =
 export interface Health {
   registry: "ok" | "down";
   chain: "ok" | "down";
+  exchange?: "ok" | "down";
   chainId: number;
   network: string;
 }
