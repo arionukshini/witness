@@ -17,6 +17,10 @@ const LAST_EVENT: Record<CustodyEvent, string> = {
   HANDOVER_OFFERED: "Hand-off offered",
   HANDOVER_ACCEPTED: "Hand-off accepted",
   CLOSED: "Closed",
+  SILENCE: "Server went silent",
+  SHARED: "Warning shared",
+  REDACTED: "Redacted copy made",
+  REPORTED: "Report filed",
 };
 
 export function Dashboard() {
@@ -83,7 +87,7 @@ function IncidentCard({ incident }: { incident: IncidentSummary }) {
           <span className="font-mono text-[15px]">{incidentId}</span>
           <span>{status === "closed" ? "Closed" : "Open"}</span>
           <span title={clock(lastEvent.at)}>
-            {LAST_EVENT[lastEvent.event]} {ago(lastEvent.at)}
+            {LAST_EVENT[lastEvent.event] ?? lastEvent.event} {ago(lastEvent.at)}
           </span>
         </p>
         <p className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">

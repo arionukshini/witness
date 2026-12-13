@@ -1,9 +1,9 @@
-import { CircleCheck, Download, FileText, LoaderCircle } from "lucide-react";
+import { CircleCheck, Download, FileText, LoaderCircle, Radio, ShieldAlert } from "lucide-react";
 
 import { api } from "../api/client";
 import type { CustodyVersion, IncidentDetail, OrgId } from "../api/types";
 import { Button, CopyButton, orgColor, OrgName, Problem } from "../components/ui";
-import { addedFiles, ago, clock, day, sealFacts, shortHash } from "../lib/format";
+import { addedFiles, ago, clock, day, hostName, plural, sealFacts, shortHash, shortTar, STAGE_TITLE } from "../lib/format";
 import { useSession } from "../lib/session";
 import { useAction } from "../lib/useAction";
 
@@ -92,9 +92,8 @@ function Event({ incidentId, version, previous, before, after, last }: EventProp
             </p>
           </>
         )}
-        {!record.trigger && (record.event === "NOTE" || record.event === "SEALED") && (
-          <p className="mt-2 break-words whitespace-pre-wrap">{what}</p>
-        )}
+        {!record.trigger && SAYS_WHAT.has(record.event) && <p className="mt-2 break-words whitespace-pre-wrap">{what}</p>}
+        <Extra incidentId={incidentId} version={version} />
         <details className="group mt-2 text-[15px]">
           <summary className="flex list-none flex-wrap items-center gap-x-5 rounded text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
             {files.map((name, index) => (
@@ -114,6 +113,10 @@ function Event({ incidentId, version, previous, before, after, last }: EventProp
   );
 }
 
+/** Events whose summary is worth reading. Unknown events too, so nothing new is ever blank. */
+const QUIET = new Set(["OPENED", "HANDOVER_OFFERED", "HANDOVER_ACCEPTED", "CLOSED"]);
+const SAYS_WHAT = { has: (event: string) => !QUIET.has(event) };
+
 function eventLabel({ record }: CustodyVersion, nameOf: (org: OrgId) => string): string {
   switch (record.event) {
     case "OPENED":
@@ -128,7 +131,94 @@ function eventLabel({ record }: CustodyVersion, nameOf: (org: OrgId) => string):
       return `Accepted by ${nameOf(record.handover!.to)}, countersigned`;
     case "CLOSED":
       return "Incident closed";
+    case "SILENCE":
+      return record.silence ? `${hostName(record.silence.hostId)} went silent` : "A server went silent";
+    case "SHARED":
+      return "Other organisations warned";
+    case "REDACTED":
+      return record.redaction ? `Copy without private data, for ${record.redaction.recipient}` : "Copy without private data";
+    case "REPORTED":
+      return record.report
+        ? `${STAGE_TITLE[record.report.stage] ?? "Report"} filed with ${record.report.recipient}`
+        : "Report filed";
+    default:
+      return String(record.event);
   }
+}
+
+/** What only some events carry: the recorder, a silence, a warning, a redacted copy, a report. */
+function Extra({ incidentId, version }: { incidentId: string; version: CustodyVersion }) {
+  const { record } = version;
+  const { busy, problem, run } = useAction();
+  const box = "mt-2 rounded-lg bg-page px-3 py-2.5 text-[15px]";
+  if (record.recorder) {
+    return (
+      <p className="mt-2 flex items-center gap-2 text-[15px] text-muted">
+        <Radio className="size-4 shrink-0 text-ok" aria-hidden />
+        Linked to checkpoint {record.recorder.seq} of {hostName(record.recorder.hostId)}, the last one before this seal
+      </p>
+    );
+  }
+  if (record.silence) {
+    return (
+      <p className={`${box} flex items-start gap-2 text-warn`}>
+        <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+        <span>
+          Last checkpoint {record.silence.lastSeq} at {clock(record.silence.lastAt)}. Whatever happened after that was not
+          watched, and the gap is now on record for good.
+        </span>
+      </p>
+    );
+  }
+  if (record.share) {
+    return (
+      <ul className={`${box} grid gap-1.5`}>
+        {record.share.indicators.map((item) => (
+          <li key={item.stixId} className="flex flex-wrap items-center gap-x-3">
+            <span className="font-mono text-ink">{item.value}</span>
+            <span className="text-muted">
+              sent through {record.share!.via} as <span className="font-mono">{shortTar(item.tarId)}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  if (record.redaction) {
+    const { files } = record.redaction;
+    return (
+      <div className={`${box} grid gap-2`}>
+        {files.map((file) => {
+          const name = record.evidence.find((item) => item.evidenceId === file.evidenceId)?.name ?? file.evidenceId;
+          return (
+            <p key={file.evidenceId}>
+              <span className="font-mono">{name}</span>: {plural(file.lines - file.hidden, "line")} shown,{" "}
+              {file.hidden} hidden. Every shown line can still be proven original.
+            </p>
+          );
+        })}
+        <Button busy={busy} className="justify-self-start" onClick={() => run(() => api.downloadRedacted(incidentId, version.version))}>
+          <Download className="size-4" aria-hidden /> Download this copy
+        </Button>
+        <Problem>{problem}</Problem>
+      </div>
+    );
+  }
+  if (record.report) {
+    const { onTime, dueAt, stage } = record.report;
+    return (
+      <div className={`${box} grid gap-2`}>
+        <p className={onTime ? "text-ok" : "text-warn"}>
+          {onTime ? "On time" : "Late"}: due {day(dueAt)} {clock(dueAt)}. The exact report is hashed in this record.
+        </p>
+        <Button busy={busy} className="justify-self-start" onClick={() => run(() => api.downloadReport(incidentId, stage))}>
+          <Download className="size-4" aria-hidden /> Download the report
+        </Button>
+        <Problem>{problem}</Problem>
+      </div>
+    );
+  }
+  return null;
 }
 
 function SignedRecord({ incidentId, version }: { incidentId: string; version: CustodyVersion }) {

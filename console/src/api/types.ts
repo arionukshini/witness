@@ -8,7 +8,17 @@ export type EvidenceStatus =
   | "copy_altered" // our own stored copy no longer matches the registered hash
   | "missing"; // registered but stored copy is gone
 
-export type CustodyEvent = "OPENED" | "SEALED" | "NOTE" | "HANDOVER_OFFERED" | "HANDOVER_ACCEPTED" | "CLOSED";
+export type CustodyEvent =
+  | "OPENED"
+  | "SEALED"
+  | "NOTE"
+  | "HANDOVER_OFFERED"
+  | "HANDOVER_ACCEPTED"
+  | "CLOSED"
+  | "SILENCE"
+  | "SHARED"
+  | "REDACTED"
+  | "REPORTED";
 
 export interface Health {
   registry: "ok" | "down";
@@ -49,6 +59,17 @@ export interface CustodyRecord {
   evidence: { evidenceId: string; name: string }[];
   handover: { from: OrgId; to: OrgId; packageSha256: string; offeredSeq?: number } | null;
   signature: { alg: string; orgId: OrgId; value: string };
+  // Only on the events that have them. Absent everywhere else.
+  recorder?: { hostId: string; tarId: string; seq: number; checksum: string };
+  silence?: { hostId: string; tarId: string; lastSeq: number; lastAt: string };
+  share?: { via: string; indicators: SharedIndicator[] };
+  redaction?: {
+    recipient: string;
+    reason: string;
+    files: { evidenceId: string; lines: number; hidden: number }[];
+    packageSha256: string;
+  };
+  report?: { framework: string; stage: ReportStage; recipient: string; dueAt: string; onTime: boolean; documentSha256: string };
 }
 
 export interface CustodyVersion {

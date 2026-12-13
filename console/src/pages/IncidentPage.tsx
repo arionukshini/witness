@@ -10,7 +10,7 @@ import { ChainCheck } from "../incident/ChainCheck";
 import { Evidence } from "../incident/Evidence";
 import { HandoverBanner } from "../incident/HandoverBanner";
 import { Timeline } from "../incident/Timeline";
-import { sealFacts, shortTar } from "../lib/format";
+import { hostName, sealFacts, shortTar } from "../lib/format";
 import { useSession } from "../lib/session";
 import { usePolling } from "../lib/usePolling";
 
@@ -158,5 +158,15 @@ function announce(version: CustodyVersion, nameOf: (org: OrgId) => string): stri
       return `${who} accepted custody`;
     case "CLOSED":
       return `${who} closed the incident`;
+    case "SILENCE":
+      return `${version.record.silence ? hostName(version.record.silence.hostId) : "A server"} went silent. That is on record now`;
+    case "SHARED":
+      return `${who} warned the other organisations`;
+    case "REDACTED":
+      return `${who} made a copy without private data`;
+    case "REPORTED":
+      return `${who} filed a report with the authorities`;
+    default:
+      return `New custody event: ${event}`;
   }
 }

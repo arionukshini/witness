@@ -1,4 +1,4 @@
-import type { CustodyVersion } from "../api/types";
+import type { CustodyVersion, ReportStage } from "../api/types";
 
 /** "0x84a9c1f2…d91e74b0" */
 export const shortHash = (hash: string) => (hash.length > 20 ? `${hash.slice(0, hash.startsWith("0x") ? 10 : 8)}…${hash.slice(-8)}` : hash);
@@ -37,3 +37,12 @@ export function addedFiles(version: CustodyVersion, previous?: CustodyVersion): 
   const before = new Set(previous?.record.evidence.map((item) => item.evidenceId));
   return version.record.evidence.filter((item) => !before.has(item.evidenceId)).map((item) => item.name);
 }
+
+/** "northpeak.srv01" → "srv01" */
+export const hostName = (hostId: string) => hostId.slice(hostId.indexOf(".") + 1);
+
+export const STAGE_TITLE: Record<ReportStage, string> = {
+  early_warning: "Early warning",
+  notification: "Incident notification",
+  final_report: "Final report",
+};
