@@ -7,7 +7,12 @@ py -3 demo/make_baseline.py
 py -3 agent/witness_agent.py
 ```
 
-On Linux use `python3`. `--dry-run` prints what would be sent instead of sending it. `--config FILE` picks another server.
+On Linux use `python3`. `--dry-run` prints what would be sent instead of sending it. `--config FILE` picks another server. The demo has two, and one agent runs for each:
+
+```
+py -3 agent/witness_agent.py                                        # srv01, NorthPeak IT
+py -3 agent/witness_agent.py --config agent/config.clinic01.json    # clinic01, Lumen Clinic
+```
 
 ## Before an attack: the recorder
 
@@ -41,6 +46,18 @@ The line rules are in [rules.py](rules.py).
 
 It cannot stop somebody with full control of the server from killing it. It makes sure that this does not go unnoticed.
 
+## Warnings from the others
+
+With `blocklist` in its settings, the agent also acts on what other organisations warn about. `clinic01` does this.
+
+- Every 3 seconds it asks the backend for the trusted warnings from the other organisations. The backend hands out only warnings whose content, TAR and signature are in order, so a warning that somebody planted in BCBCTI never arrives here.
+- A new warning is announced: `WARNING from NorthPeak IT: 185.220.101.7. Registered as urn:tar:…d788`.
+- Addresses go into the block list, which is replaced in one step so that nobody reads half of it. A real server feeds it into its firewall. In the demo the firewall is simulated, and `demo/attack.py --target clinic01` reads the list.
+- At once it looks back through the logs: was this attacker here before?
+- When the attacker turns up, it reports a sighting with the log line: `blocked` if it is a firewall line, else `seen`. The backend signs it and publishes it through BCBCTI, so the organisation that warned learns that it helped. Only the first sighting per server and warning counts.
+- Only whole values match: `10.0.0.5` is not `10.0.0.50`, and `backdoor` is not `backdoor2`.
+- The warnings are kept in `state.<host>.threats.json`, so they still protect when the network is gone. A warning that disappears from the backend's list is taken off the block list.
+
 ## Settings
 
 `config.example.json` is used as it is. Copy it to `config.json`, or pass `--config`, to change the folder, the files, the server name or the organisation. `WITNESS_API` and `WITNESS_AGENT_TOKEN` from the environment or the root `.env` win over the file.
@@ -53,8 +70,9 @@ It cannot stop somebody with full control of the server from killing it. It make
 | `fixedFiles` | Files that must not change: `path` here, `source` on the real server |
 | `pollSeconds` | How often to read new lines |
 | `checkpointSeconds` | How often to send a checkpoint |
+| `blocklist` | Optional. Where to write the block list. Turns on listening for warnings |
 
-Each server keeps its own memory: `state.<host>.json`, `outbox-<host>/` and `state.<host>.pid` in this folder. Git ignores all of them. The `.pid` file holds the process number, refreshed with every checkpoint, so that `demo/kill_agent.py` can find this agent.
+Each server keeps its own memory: `state.<host>.json`, `state.<host>.threats.json`, `outbox-<host>/` and `state.<host>.pid` in this folder. Git ignores all of them. The `.pid` file holds the process number, refreshed with every checkpoint, so that `demo/kill_agent.py` can find this agent.
 
 Tests, with the backend's Python because it has pytest:
 
