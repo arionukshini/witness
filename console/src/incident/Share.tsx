@@ -61,7 +61,7 @@ export function WarnOthers({ incident, onChange, onClose }: Props) {
         <Problem>{loadProblem}</Problem>
         {found?.length === 0 && <p>Nothing in the evidence looks like an attacker's address or account.</p>}
         {found && found.length > 0 && (
-          <ul className="grid max-h-[50vh] gap-2.5 overflow-auto">
+          <ul className="grid max-h-[40vh] gap-2.5 overflow-auto">
             {found.map((item) => (
               <li key={key(item)}>
                 <label

@@ -175,7 +175,7 @@ function FileReport({ incident, stage, onChange, onClose }: FileProps) {
                   <textarea
                     value={values[field.key] ?? ""}
                     onChange={(event) => setValues({ ...values, [field.key]: event.target.value })}
-                    rows={4}
+                    rows={3}
                     className={inputStyle}
                   />
                 )}

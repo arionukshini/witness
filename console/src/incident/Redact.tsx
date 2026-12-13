@@ -109,7 +109,7 @@ export function RedactedCopy({ incident, onChange, onClose }: Props) {
             </p>
             <ol
               ref={list}
-              className="relative max-h-[46vh] overflow-auto rounded-xl bg-page py-2 font-mono text-[13.5px] leading-6"
+              className="relative max-h-[30vh] overflow-auto rounded-xl bg-page py-2 font-mono text-[13.5px] leading-6"
             >
               {lines.lines.map((line) => {
                 const off = hidden.has(line.n);
