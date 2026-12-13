@@ -1,4 +1,5 @@
 import { CircleCheck, ShieldBan, ShieldX, Siren } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 
 import { api } from "../api/client";
@@ -11,6 +12,7 @@ import { usePolling } from "../lib/usePolling";
 /** Section 13: warnings in Compellio's BCBCTI, with the three checks each one has to pass. */
 export function Warnings() {
   const { data: threats } = usePolling(api.threats, 3000);
+  useAnnouncements(threats);
   return (
     <section aria-label="Warnings" className="rounded-2xl border border-line bg-panel p-6">
       <h2 className="flex items-center gap-2.5 text-xl font-semibold tracking-tight">
@@ -74,3 +76,28 @@ function Warning({ threat }: { threat: Threat }) {
   );
 }
 
+/** Tells the viewer when a warning helped somewhere, or when a false one was refused. */
+function useAnnouncements(threats: Threat[] | null) {
+  const { notify, nameOf } = useSession();
+  const seen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!threats) return;
+    const now = new Set<string>();
+    const news: [string, "ok" | "fail"][] = [];
+    for (const threat of threats) {
+      const id = `threat:${threat.stixId}`;
+      now.add(id);
+      if (seen.current && !seen.current.has(id) && !threat.trusted)
+        news.push(["A warning nobody we know signed was refused", "fail"]);
+      for (const sighting of threat.sightings) {
+        const key = `sighting:${threat.stixId}:${sighting.hostname}:${sighting.at}`;
+        now.add(key);
+        if (seen.current && !seen.current.has(key) && sighting.action === "blocked") {
+          news.push([`${sighting.hostname} of ${nameOf(sighting.orgId)} blocked ${threat.value ?? "the attacker"}`, "ok"]);
+        }
+      }
+    }
+    seen.current = now;
+    for (const [text, tone] of news) notify(text, tone);
+  }, [threats, notify, nameOf]);
+}
