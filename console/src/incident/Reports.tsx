@@ -146,7 +146,7 @@ function FileReport({ incident, stage, onChange, onClose }: FileProps) {
           <>
             <p className="text-muted">{draft.basis}</p>
             <label className="grid gap-2">
-              Sent to
+              For
               <input
                 value={recipient}
                 onChange={(event) => setRecipient(event.target.value)}
