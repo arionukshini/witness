@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../api/client";
 import { Servers } from "../dashboard/Servers";
+import { Warnings } from "../dashboard/Warnings";
 import type { CustodyEvent, IncidentSummary } from "../api/types";
 import { Button, Dialog, inputStyle, OrgName, Problem } from "../components/ui";
 import { ago, clock } from "../lib/format";
@@ -72,6 +73,7 @@ export function Dashboard() {
         </div>
         <div className="grid grid-cols-1 gap-6">
           <Servers />
+          <Warnings />
         </div>
       </div>
       {opening && <OpenIncident onClose={() => setOpening(false)} />}
