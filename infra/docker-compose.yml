@@ -9,9 +9,6 @@ services:
   registry-api:
     image: ghcr.io/compellio/dcap-web:v0.0.9
     depends_on: [ethereum]
-    ports:
-      # IPv4 only: Docker Desktop on Windows accepts IPv6 connections here but never answers
-      - "127.0.0.1:6060:8080"
     environment:
       DCAP__PrivateKey: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
       DCAP__BlockchainUrl: http://ethereum:8545/
@@ -22,14 +19,24 @@ services:
     volumes:
       - registry-data:/data
 
+  # Every write waits here for its turn. See registry-queue.cfg
+  registry-queue:
+    image: haproxy:3.2-alpine
+    depends_on: [registry-api]
+    ports:
+      # IPv4 only: Docker Desktop on Windows accepts IPv6 connections here but never answers
+      - "127.0.0.1:6060:6060"
+    volumes:
+      - ./registry-queue.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+
   bcbcti:
     image: ghcr.io/compellio/bcbcti:v1.0.0-rc.3
-    depends_on: [registry-api]
+    depends_on: [registry-queue]
     ports:
       # It has no login, so it must never be reachable from outside
       - "127.0.0.1:8080:8080"
     environment:
-      RegistryAPI__ServiceUrl: http://registry-api:8080
+      RegistryAPI__ServiceUrl: http://registry-queue:6060
       # The Registry cannot handle parallel writes
       BCBCTI__Ingestion__MaxConcurrentIngestions: "1"
       # How often it asks the Registry whether a registration is done. The default is 30 minutes.

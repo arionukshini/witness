@@ -1,0 +1,2 @@
+# HAProxy cannot read Windows line endings
+infra/registry-queue.cfg text eol=lf

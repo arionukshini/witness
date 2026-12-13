@@ -12,7 +12,7 @@ Team Mosaic, University of Prishtina. BlockJump Open Innovation Challenges 2026,
 4. If the attacker deletes log lines later, the console shows which ones. If an insider rewrites our own database, the check against the blockchain shows that too.
 5. Whoever receives the evidence package can verify it on a page that never contacts our servers. It reads the checksums from the blockchain itself.
 
-The backend goes further on both sides of an incident:
+It goes further on both sides of an incident:
 
 - **Before:** every server has a recorder. Signed checkpoints of its logs are anchored every few seconds, so deleting lines before anybody noticed the attack is provable too. If an attacker kills the agent, the silence itself goes on record.
 - **During:** an attacked organisation warns the others through [Compellio's BCBCTI](https://github.com/compellio/bcbcti) (STIX and TAXII 2.1). Each warning is a TAR and carries a signature, so a planted false warning is refused.
@@ -28,19 +28,25 @@ py -3 start.py
 
 This starts the Registry, BCBCTI, a local chain, the backend, the console and the verifier. The first time takes a few minutes, because it downloads the images and packages. When it says "Witness is running", open the console at http://localhost:5173.
 
-Then break into the demo server. In a second terminal, start the agent:
+Then start the agents of both demo servers, each in its own terminal: `srv01` belongs to NorthPeak IT, `clinic01` to Lumen Clinic.
 
 ```
 py -3 agent/witness_agent.py
+py -3 agent/witness_agent.py --config agent/config.clinic01.json
 ```
 
-In a third:
+Wait until "Flight recorder" on the start page shows anchored checkpoints for both. Then play the attacker in a third terminal:
 
 | Command | What to look at |
 |---|---|
-| `py -3 demo/attack.py` | The incident appears in the console by itself, with three sealed versions |
-| `py -3 demo/cleanup.py` | The attacker deletes log lines. In the incident, "See what changed" shows them |
+| `py -3 demo/attack.py` | The incident appears in the console by itself, with four sealed versions |
+| `py -3 demo/kill_agent.py` | The attacker kills the agent of `srv01`. About 10 seconds later, the silence is on record |
+| `py -3 demo/cleanup.py` | The attacker deletes log lines. Start the agent of `srv01` again: it says that the log was rewritten while it was away. In the incident, "See what changed" shows the lines |
+| | In the incident, "Warn the others". The agent of `clinic01` gets the warning and blocks the address |
+| `py -3 demo/attack.py --target clinic01` | The same attacker does not get in. The start page shows who blocked them |
+| `py -3 demo/plant_false_warning.py` | Somebody writes a false warning into BCBCTI. It is refused, because nobody we know signed it |
 | | Hand the incident over to Sentinel Forensics, switch "Acting as" to Sentinel, and accept. Download the evidence package and drop it on http://localhost:5174: **VERIFIED** |
+| | As Lumen Clinic, "Copy without private data", and drop that copy on the verifier too. File the early warning under "Reports to the authorities" |
 | `py -3 demo/insider_tamper.py` | An insider rewrites our database. "Check against the blockchain" turns red. Download the package again and verify it: **NOT VERIFIED** |
 | `py -3 demo/reset.py` | Back to the start |
 
@@ -74,4 +80,4 @@ On Linux it is `backend/.venv/bin/python`. To start the parts one by one, or wit
 
 ## Limits
 
-This is a prototype. "Acting as" stands in for a login, and the backend holds the signing keys of all three organisations, which in real use each keep their own. The chain is a local one. [verify/README.md](verify/README.md) says what the verifier cannot know.
+This is a prototype. The servers, the attack and the firewall of the demo are simulated. "Acting as" stands in for a login, and the backend holds the signing keys of all three organisations, which in real use each keep their own. The chain is a local one. [verify/README.md](verify/README.md) says what the verifier cannot know.

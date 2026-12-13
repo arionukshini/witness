@@ -20,6 +20,7 @@ VENV = ROOT / "backend" / ".venv"
 VENV_PYTHON = VENV / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 LOGS = ROOT / "demo" / "server" / "var" / "log"
 BACKEND = "http://localhost:8000"
+CHAIN = "http://127.0.0.1:8545"
 PORTS = {8000: "backend", 5173: "console", 5174: "verifier"}
 
 
@@ -44,12 +45,33 @@ def check_ports() -> None:
         raise SystemExit(f"Port {port} is in use, but the {name} needs it. Is Witness already running?")
 
 
+def wait_for_chain() -> None:
+    """Anvil refuses to start if the computer went down while it was saving its state."""
+    question = urllib.request.Request(
+        CHAIN,
+        data=b'{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}',
+        headers={"Content-Type": "application/json"},
+    )
+    for _ in range(30):
+        try:
+            urllib.request.urlopen(question, timeout=2).close()
+            return
+        except OSError:
+            time.sleep(1)
+    raise SystemExit(
+        "The local chain does not start. Its file is probably damaged, for example by a power cut.\n"
+        "Delete the local chain and Registry, which only hold demo data, and start again:\n"
+        "  docker compose -f infra/docker-compose.yml down -v"
+    )
+
+
 def prepare() -> None:
     docker = find("docker", "Install Docker, or see infra/README.md to run without it, and start the parts by hand.")
     npm = find("npm", "Install Node.js 20.19 or newer from https://nodejs.org")
 
     print("1/4  Compellio Registry, BCBCTI and local chain", flush=True)
     run(docker, "compose", "-f", "infra/docker-compose.yml", "up", "-d")
+    wait_for_chain()
 
     print("2/4  Backend packages", flush=True)
     if not VENV_PYTHON.is_file():

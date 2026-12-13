@@ -12,7 +12,7 @@ To reproduce the main result: `python backend/scripts/smoke.py`. For BCBCTI: `py
 
 1. **The Registry hashes the exact bytes you send.** It does not canonicalise. `"0x" + SHA-256(JCS(data))` is only the checksum if the request body is the JCS form of the data. Always send canonical bytes, never `json=...`.
 2. **A `201` from `PUT` does not mean the version is on-chain.** With the chain unreachable, `PUT` still returned `201` with `version: 3`, and the Registry kept serving version 3, while the contract stayed at 2 versions. Only a read from the chain proves anchoring.
-3. **Parallel writes fail.** Six parallel `POST`s gave one `201` and five `500`s (`nonce too low`). Send one write at a time.
+3. **Parallel writes fail.** Six parallel `POST`s gave one `201` and five `500`s (`nonce too low`), in another run three and three. Send one write at a time. Since BCBCTI writes to the same Registry, we put a queue in front of it (see [infra/README.md](../infra/README.md)).
 
 ## Checksum
 
@@ -93,7 +93,7 @@ Version 1.0.0-rc.3, from `ghcr.io/compellio/bcbcti`, with our own Registry and c
 - A known object sent again is answered with the failure `duplicate object`. The same id with a newer `modified` becomes version 2 of the same TAR.
 - The manifest and object lists are in no fixed order, so `added_after` together with a small `limit` can skip objects. We allow 1000 per page.
 - It has no login, as its documentation says. Anybody who can reach the port can add objects, so a TAR proves that an object is unchanged, not who wrote it. This is why we sign every warning.
-- It writes to the same Registry as we do, and parallel writes fail. The backend therefore waits while BCBCTI registers.
+- It writes to the same Registry as we do. If another write comes at the same moment, the registration is lost without an error for the sender: BCBCTI has already answered `202`, asks the Registry for the receipt, gets `404` each time, and gives up after `PendingOperationTimeout`. With constant writes by others, 4 of 6 objects were lost. With our queue in front of the Registry, none.
 
 ## Timings
 
