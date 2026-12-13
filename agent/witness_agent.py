@@ -56,6 +56,10 @@ INCIDENT_IS_OVER = {"incident_not_found", "incident_closed", "db_tampered"}
 RED, GREEN, YELLOW = "31;1", "32;1", "33"
 
 
+if os.name == "nt":
+    os.system("")  # makes the classic Windows console show colours instead of their codes
+
+
 def say(text: str, colour: str | None = None) -> None:
     if colour and sys.stdout.isatty():
         text = f"\x1b[{colour}m{text}\x1b[0m"
