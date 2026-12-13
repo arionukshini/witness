@@ -288,10 +288,11 @@ def test_an_edited_record_is_never_anchored(api, compellio, settings):
         )
     conn.close()
     compellio.registry_up = True
-    contracts = len(compellio.contracts)
-    post(api, "/api/incidents", title="Other", actingOrg="lumen")  # gives the retry loop time to run
+    other = post(api, "/api/incidents", title="Other", actingOrg="lumen").json()  # gives the retry loop time to run
     assert not api.get(incident).json()["versions"][0]["anchored"]
-    assert len(compellio.contracts) == contracts + 1
+    on_chain = {digest for digests in compellio.contracts.values() for digest in digests}
+    assert checksum(other["versions"][0]["record"]).removeprefix("0x") in on_chain
+    assert checksum(record).removeprefix("0x") not in on_chain
 
 
 def test_health(api, compellio):

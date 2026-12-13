@@ -30,7 +30,7 @@ Good layout: the console on the left half, B and C stacked top right, D bottom r
 
 1. In D: `py -3 demo/reset.py`. Services and agents keep running.
 2. Wait until B and C both say `Recording starts over` and `RECORDING … checkpoint 1`. If C still lists warnings, wait for `The warning about … was withdrawn` and `Block list of clinic01: empty`.
-3. Check: the console shows "No incidents", Registry and Chain are green. The verifier tab in Edge is reloaded and shows the drop zone.
+3. Check: the console shows "No incidents", Registry, Chain and BCBCTI are green, and the flight recorder shows **anchored checkpoints for both servers**. This takes about 10 seconds. If the attack starts sooner, the first seal has no checkpoint to link to. The verifier tab in Edge is reloaded and shows the drop zone.
 4. Delete old `WITNESS-INC-2026-0001-…zip` files from the download folders, so the names stay clean.
 
 ## The take
@@ -53,7 +53,7 @@ Type the command of a step before the previous step ends.
 | 1:48 | Console, then Edge | **Check against the blockchain**: red. Download the package again, **Check another package** | **NOT VERIFIED**, naming `auth.log`, who sealed it and when | Our database lies, and the blockchain shows it. Anyone who receives the forged file finds out in one second. |
 | 1:56 | Verifier | hold | The red verdict | Witness. Security records nobody can quietly change. |
 
-The `stand_in.py` commands do what the console buttons do, for as long as the console does not have them. They only call our backend on this computer. The redacted copy lands in `demo/server/downloads/`.
+The console has buttons for all of this now, so the video does not need `stand_in.py`. It does the same from the terminal, for testing. They only call our backend on this computer. The redacted copy lands in `demo/server/downloads/`.
 
 ## If something goes wrong
 

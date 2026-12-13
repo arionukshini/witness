@@ -47,6 +47,21 @@ docker compose -f infra/docker-compose.yml logs -f registry-api
 
 The Registry's files, BCBCTI's files and the chain state belong together. Always reset all of them, never just one, or the Registry will list TARs that the chain has never heard of. After a reset, run `backend/scripts/reset_demo.py` too. The backend registers its organisations again by itself.
 
+## The write queue
+
+The Registry signs every write with the same key and cannot handle two writes at the same moment. Our backend writes one at a time, but BCBCTI writes to the same Registry, and anybody can write to BCBCTI. So everything on port 6060 goes through a small HAProxy ([registry-queue.cfg](registry-queue.cfg)) that passes on one write at a time. Reading does not wait.
+
+Measured on 13 December 2026, with somebody else writing to the Registry all the time:
+
+| | Without the queue | With it |
+|---|---|---|
+| Six new TARs at the same moment | 3 created, 3 times `500` | 6 created |
+| Six warnings sent to BCBCTI | 2 registered, 4 lost | 6 registered |
+
+## If the chain does not start
+
+If the computer goes down while Anvil saves its state, the file can be empty afterwards, and Anvil refuses to start. `start.py` says so. The only way out is the reset above. A public chain does not have this problem.
+
 ## Without Docker
 
 Without Docker there is no BCBCTI, so sharing warnings does not work. Everything else does.

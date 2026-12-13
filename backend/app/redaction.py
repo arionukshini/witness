@@ -26,10 +26,10 @@ from .jcs import sha256_hex
 
 MAX_LINES = 20_000
 
-PERSONAL_DATA = [
+PERSONAL_DATA = [  # the first one that fits names the line
+    ("patient data", re.compile(r"\b(patient|pacient)\w*", re.IGNORECASE)),
     ("e-mail address", re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")),
     ("phone number", re.compile(r"\+383[\s/-]?\d{2}[\s/-]?\d{3}[\s/-]?\d{3}\b|\b04[3-9][\s/-]?\d{3}[\s/-]?\d{3}\b")),
-    ("patient data", re.compile(r"\b(patient|pacient)\w*", re.IGNORECASE)),
     ("personal number", re.compile(r"\bpersonal[ _-]?(no|nr|num|number|id)\b", re.IGNORECASE)),
 ]
 
