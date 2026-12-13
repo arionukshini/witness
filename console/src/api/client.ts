@@ -1,4 +1,19 @@
-import type { EvidenceDiff, Health, IncidentDetail, IncidentSummary, OnchainReport, Org, OrgId } from "./types";
+import type {
+  EvidenceDiff,
+  EvidenceLines,
+  Health,
+  HostSummary,
+  IncidentDetail,
+  IncidentSummary,
+  IndicatorCandidate,
+  OnchainReport,
+  Org,
+  OrgId,
+  ReportDraft,
+  ReportOverview,
+  ReportStage,
+  Threat,
+} from "./types";
 
 export const API_URL = (import.meta.env.VITE_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 export const VERIFY_URL = import.meta.env.VITE_VERIFY_URL ?? "http://localhost:5174";
@@ -68,11 +83,38 @@ export const api = {
   },
 
   /** Saves the zip. With `offeredSeq`, the exact package that was handed over with that offer. */
-  downloadPackage: async (id: string, offeredSeq?: number) => {
-    const response = await request(`${incident(id)}/package${offeredSeq ? `?offeredSeq=${offeredSeq}` : ""}`);
-    const name = /filename="(.+?)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? `WITNESS-${id}.zip`;
-    const url = URL.createObjectURL(await response.blob());
-    Object.assign(document.createElement("a"), { href: url, download: name }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  },
+  downloadPackage: (id: string, offeredSeq?: number) =>
+    download(`${incident(id)}/package${offeredSeq ? `?offeredSeq=${offeredSeq}` : ""}`, `WITNESS-${id}.zip`),
+
+  // Section 12: the recorder
+  hosts: () => get<HostSummary[]>("/api/hosts"),
+
+  // Section 13: the threat exchange
+  threats: () => get<Threat[]>("/api/threats"),
+  indicators: (id: string) => get<IndicatorCandidate[]>(`${incident(id)}/indicators`),
+  share: (id: string, actingOrg: OrgId, indicators: { kind: string; value: string }[]) =>
+    post<IncidentDetail>(`${incident(id)}/share`, { actingOrg, indicators }),
+
+  // Section 14: redacted copies
+  lines: (id: string, evidenceId: string) => get<EvidenceLines>(`${incident(id)}/evidence/${evidenceId}/lines`),
+  redact: (id: string, actingOrg: OrgId, recipient: string, reason: string, files: Record<string, number[]>) =>
+    post<IncidentDetail>(`${incident(id)}/redacted`, { actingOrg, recipient, reason, files }),
+  downloadRedacted: (id: string, version: number) =>
+    download(`${incident(id)}/redacted/${version}`, `WITNESS-${id}-redacted-v${version}.zip`),
+
+  // Section 15: reports
+  reports: (id: string) => get<ReportOverview>(`${incident(id)}/reports`),
+  reportDraft: (id: string, stage: ReportStage) => get<ReportDraft>(`${incident(id)}/reports/${stage}/draft`),
+  fileReport: (id: string, actingOrg: OrgId, stage: ReportStage, recipient: string, fields: Record<string, string>) =>
+    post<IncidentDetail>(`${incident(id)}/reports`, { actingOrg, stage, recipient, fields }),
+  downloadReport: (id: string, stage: ReportStage) => download(`${incident(id)}/reports/${stage}`, `${id}-${stage}.json`),
 };
+
+/** Saves what the backend sends under the name it gives, or `fallback`. */
+async function download(path: string, fallback: string) {
+  const response = await request(path);
+  const name = /filename="(.+?)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? fallback;
+  const url = URL.createObjectURL(await response.blob());
+  Object.assign(document.createElement("a"), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

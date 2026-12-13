@@ -1,4 +1,4 @@
-// The shapes of the backend API, from docs/CONTRACT.md sections 5 and 7.
+// The shapes of the backend API, from docs/CONTRACT.md sections 5, 7 and 12 to 15.
 
 export type OrgId = "northpeak" | "lumen" | "sentinel";
 
@@ -100,4 +100,114 @@ export interface OnchainReport {
     match: boolean;
   }[];
   verdict: "consistent" | "db_tampered" | "registry_mismatch" | "chain_has_newer_versions";
+}
+
+// Section 12: the recorder
+
+export interface RecordedFile {
+  source: string;
+  kind: "log" | "file";
+  size: number;
+  sha256: string;
+  intact: boolean;
+}
+
+export interface HostSummary {
+  hostId: string;
+  hostname: string;
+  orgId: OrgId;
+  tarId: string | null;
+  state: "recording" | "silent" | "stopped";
+  intervalSeconds: number;
+  checkpointCount: number;
+  anchoredCount: number;
+  firstAt: string;
+  lastAt: string;
+  secondsSinceLast: number;
+  files: RecordedFile[];
+  gaps: { fromSeq: number; toSeq: number; from: string; to: string; seconds: number; changed: string[] }[];
+  changes: { seq: number; at: string; source: string; kind: "log" | "file" }[];
+  incidentId: string | null;
+}
+
+// Section 13: the threat exchange
+
+export type IndicatorKind = "ip" | "user" | "url";
+
+export interface SharedIndicator {
+  kind: IndicatorKind;
+  value: string;
+  stixId: string;
+  sha256: string;
+  tarId: string;
+  version: number;
+}
+
+export interface IndicatorCandidate {
+  kind: IndicatorKind;
+  value: string;
+  pattern: string;
+  suggested: boolean;
+  lines: number;
+  example: string;
+  evidence: string[];
+  shared: SharedIndicator | null;
+}
+
+export interface Threat {
+  stixId: string;
+  name: string;
+  description: string;
+  kind: IndicatorKind | null;
+  value: string | null;
+  pattern: string;
+  sharedBy: OrgId | null;
+  sharedAt: string;
+  tarId: string;
+  version: number;
+  incidentId: string | null;
+  checks: { content: boolean; chain: boolean; signature: boolean };
+  trusted: boolean;
+  problem: string | null;
+  rejectedVersions: number;
+  sightings: { orgId: OrgId; hostname: string; at: string; action: "seen" | "blocked"; line: string; tarId: string | null }[];
+}
+
+// Section 14: redacted copies
+
+export interface EvidenceLines {
+  evidenceId: string;
+  name: string;
+  source: string;
+  lines: { n: number; text: string; personal: string | null }[];
+}
+
+// Section 15: reports to the authorities
+
+export type ReportStage = "early_warning" | "notification" | "final_report";
+
+export interface ReportOverview {
+  framework: string;
+  awareAt: string;
+  stages: {
+    stage: ReportStage;
+    title: string;
+    basis: string;
+    dueAt: string;
+    state: "open" | "overdue" | "filed" | "filed_late";
+    filed: { at: string; by: OrgId; recipient: string; seq: number; documentSha256: string } | null;
+  }[];
+}
+
+export interface ReportDraft {
+  stage: ReportStage;
+  title: string;
+  basis: string;
+  fields: { key: string; label: string; choices: string[]; value: string }[];
+  facts: {
+    incidentTar: string | null;
+    custodyVersions: number;
+    firstSealedAt: string;
+    evidence: { evidenceId: string; name: string; source: string; sha256: string }[];
+  };
 }
