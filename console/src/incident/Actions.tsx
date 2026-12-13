@@ -1,4 +1,14 @@
-import { ArrowRightLeft, Download, ExternalLink, FilePlus, Lock, MessageSquarePlus, Upload, X } from "lucide-react";
+import {
+  ArrowRightLeft,
+  Download,
+  ExternalLink,
+  FilePlus,
+  Lock,
+  MessageSquarePlus,
+  Siren,
+  Upload,
+  X,
+} from "lucide-react";
 import { type DragEvent, type FormEvent, type ReactNode, useState } from "react";
 
 import { api, VERIFY_URL } from "../api/client";
@@ -7,6 +17,7 @@ import { Button, Dialog, inputStyle, OrgName, Problem } from "../components/ui";
 import { fileSize } from "../lib/format";
 import { ORG_IDS, useSession } from "../lib/session";
 import { useAction } from "../lib/useAction";
+import { WarnOthers } from "./Share";
 
 interface Props {
   incident: IncidentDetail;
@@ -17,7 +28,7 @@ interface Props {
 export function Actions({ incident, onChange }: Props) {
   const { acting, nameOf } = useSession();
   const download = useAction();
-  const [open, setOpen] = useState<"handover" | "evidence" | "note" | "close" | null>(null);
+  const [open, setOpen] = useState<"handover" | "evidence" | "note" | "close" | "share" | null>(null);
   const closed = incident.status === "closed";
   const inControl = !closed && incident.holder === acting && !incident.pendingHandover;
   const dialog = { incident, onChange, onClose: () => setOpen(null) };
@@ -35,9 +46,14 @@ export function Actions({ incident, onChange }: Props) {
           </>
         )}
         {!closed && (
-          <Button onClick={() => setOpen("note")}>
-            <MessageSquarePlus className="size-4" aria-hidden /> Add note
-          </Button>
+          <>
+            <Button onClick={() => setOpen("note")}>
+              <MessageSquarePlus className="size-4" aria-hidden /> Add note
+            </Button>
+            <Button onClick={() => setOpen("share")} disabled={incident.evidence.length === 0}>
+              <Siren className="size-4" aria-hidden /> Warn the others
+            </Button>
+          </>
         )}
         {inControl && (
           <Button onClick={() => setOpen("close")}>
@@ -70,6 +86,7 @@ export function Actions({ incident, onChange }: Props) {
       {open === "evidence" && <AddEvidence {...dialog} />}
       {open === "note" && <AddNote {...dialog} />}
       {open === "close" && <CloseIncident {...dialog} />}
+      {open === "share" && <WarnOthers {...dialog} />}
     </>
   );
 }
